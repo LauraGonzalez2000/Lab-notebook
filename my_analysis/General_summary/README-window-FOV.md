@@ -1,4 +1,4 @@
-# Field of View on the window image and on the visual areas map
+# Field of View on the window image and on the visual areas
 
 In the **Field of View** section of each recording page,
 [Build-Notebook-Dataviz-for-All.py](Build-Notebook-Dataviz-for-All.py) builds one figure (`figs/<recording>-FOV.svg`):
@@ -10,90 +10,92 @@ In the **Field of View** section of each recording page,
 
 The 2P images in the bottom row are rotated by 180°, so that they have the same orientation as the window image.
 
-The code is in [../utils_/window_FOV.py](../utils_/window_FOV.py). The visual areas come from [Visual-Areas-Segmentation.py](Visual-Areas-Segmentation.py).
+**Everything is read from the NWB file.** The plots are in physion: `physion/dataviz/window.py`.
 
 ---
 
 ## Where the information comes from
 
-| What | Source | Who provides it |
+| What | In the NWB | Who provides it |
 |---|---|---|
-| FOV position (µm, relative to the zero) | NWB: `imaging_plane.location` = `coords from 0-ref: (x=..., y=...)` (stage position from the Bruker metadata) | automatic |
-| FOV depth | NWB: `imaging_plane.description` = `Depth=...` | automatic |
-| FOV size (µm) | 2P image size × `imaging_plane.grid_spacing` (µm/pixel) | automatic |
-| Window image | `<dataset>/Processed/intrinsic_img/<day>/<time>/<image>.tif` | **you: DataTable** |
-| Scale of the window image (µm/pixel) | `Height-of-Microscope-Camera-Image-in-mm` in the intrinsic `metadata.json` (default 2.7 mm) | automatic |
-| Zero position in the window image (pixels) | clicked once with `pick_zero` | **you: DataTable** |
-| Visual areas | `segmentation.npy` in the intrinsic session folder | **you: run the segmentation** |
+| FOV position (µm, relative to the zero) | `imaging_plane.location` = `coords from 0-ref: (x=..., y=...)` (Bruker stage position) | automatic |
+| FOV depth and size | `imaging_plane.description`, 2P image size × `grid_spacing` | automatic |
+| Window images, retinotopic maps | `window` module, from the intrinsic session folder | automatic |
+| Scale of the window image (µm/pixel) | `window` module, from `Height-of-Microscope-Camera-Image-in-mm` in the intrinsic `metadata.json` (default 2.7 mm) | automatic |
+| Visual areas | `window` module, from `segmentation.npy` | **you: segmentation (step 1)** |
+| Zero position in the window image | `window` module, from `reference-points.json` | **you: click it (step 2)** |
+
+In the NWB, the window images are stored at half the camera resolution (`image_subsampling` = 2),
+and all the pixel positions of the `window` module are in those stored images.
 
 ---
 
 ## What to do for each new mouse
 
-### 1. Fill in the DataTable
+### 1. Segment the visual areas (once per intrinsic session)
 
-The DataTable is in the dataset folder (the `folder` of Build-Notebook-Dataviz-for-All), next to `Processed/`.
-It can be called `DataTable.xlsx` or `DataTable_.xlsx`: the first `DataTable*.xlsx` found is used.
+In `physion/notebooks/Retinotopic-Maps.py`:
 
-**`Subjects` sheet**, one row per mouse. Add these columns:
-
-| column | example | meaning |
-|---|---|---|
-| `subject` | `80` | must match the subject ID in the NWB |
-| `intrinsic_session` | `2026_11_02/17-28-23` | intrinsic imaging session (`<day>/<time>` inside `Processed/intrinsic_img/`) |
-| `window-image` (or `window_image`) | `vasculature` or `217map-sofia.tif` | window image in that session folder (`.tif` is added if missing) |
-| `zero_px_x` | `1021` | horizontal position of the zero in the window image (pixels) |
-| `zero_px_y` | `615` | vertical position of the zero in the window image (pixels, from the top) |
-
-If a column is empty:
-- no `intrinsic_session`: the first intrinsic session whose `metadata.json` has this subject is used, and a warning is printed.
-- no `window-image`: the first `vasculature*.tif` of the session is used.
-- no `zero_px_x` / `zero_px_y`: the window is shown, but without the cross and the square, and the title says `no zero_px in DataTable`.
-
-**`Recordings` sheet** (optional): if the zero was set again for one recording, add the
-`zero_px_x` / `zero_px_y` columns there. For that recording they replace the values of the `Subjects` sheet.
-Recordings are matched by the `day` and `time` columns (e.g. `2026_11_03` + `16-29-10`).
-
-### 2. Click the zero (once per mouse, or after setting the zero again)
-
-At the start of each experiment, a 2P image of the zero landmark is saved by the microscope in a folder
-whose name contains `zero` (e.g. `TSeries-.../SingleImage-...-zero227/References/...-16bit-Reference.tif`).
-`pick_zero` shows the window image (left) and this 2P image of the zero (right, as a reference).
-Click on the zero in the window image:
-
-```python
-%matplotlib qt          # a window that can be clicked (restart the kernel if it has no effect)
-import sys; sys.path += ['../']
-from utils_.window_FOV import pick_zero
-
-pick_zero(r'E:\DATA\...\Processed\intrinsic_img\2026_11_02\17-28-23\vasculature.tif',
-          zero_image_file=r'E:\DATA\...\Processed\2026_11_03\16-29-10')   # raw session folder of a recording
-```
-
-- `zero_image_file` can be the raw session folder: the folder containing `zero` is found inside it automatically.
-- The click window waits 120 s (`timeout=0` to wait without limit).
-- Copy the printed `zero_px_x = ...    zero_px_y = ...` into the DataTable.
-
-### 3. Run the visual areas segmentation (once per intrinsic session)
-
-In [Visual-Areas-Segmentation.py](Visual-Areas-Segmentation.py):
-
-1. Set `dataFolder` to the **same intrinsic session** as `intrinsic_session` in the DataTable.
+1. Set `dataFolder` to the intrinsic session (`<dataset>/Processed/intrinsic_img/<day>/<time>`).
 2. Adjust `segmentation_params` until the areas look right.
-3. Run the **Save the segmentation** cell. It writes into the session folder:
-   - `segmentation.npy`: the areas (mask and sign of each area), map size and parameters.
-   - `segmentation.png`: the summary figure, to check by eye (written by the Summary Plot cell).
-4. Optional: give names to the areas in `AREA_NAMES` (e.g. `{'patch02': 'V1'}`) before saving.
+3. Optional: give names to the areas in `AREA_NAMES` (e.g. `{'patch02': 'V1'}`).
+4. Run the **Save the segmentation** cell → `segmentation.npy` (and `segmentation.png` from the summary plot) in the session folder.
 
-In the window figure, the colors are the same as in the segmentation script: areas with visual field sign
-**+1 in red**, **−1 in blue** (transparent, to see the vessels below).
+The intrinsic analysis GUI also saves `segmentation.npy` (its **save** button, after the segmentation).
 
-If there is no `segmentation.npy`, the panel says `no segmentation.npy (run Visual-Areas-Segmentation.py)`.
+### 2. Click the zero (once per mouse, and each time the zero is set again)
 
-### 4. Build the notebook
+`python -m physion` → **Assembling → FOV coordinates**:
+
+1. **load intrinsic session**: the same session folder.
+2. **load 2P zero image** (optional): a recording folder of that day. The 2P image of the zero
+   (the subfolder containing `zero`, e.g. `SingleImage-...-zero227`) is shown on the right, to match the vessels.
+   The day of this recording becomes the date of the new points.
+3. **Left click** on the zero in the window image (right click: remove the nearest point).
+   The points are named `1`, `2`, ...; names and dates can be changed in the table.
+4. **save** → `reference-points.json` in the session folder.
+
+If the zero was set again later, add a new point with the date of that day:
+each recording uses the **latest point dated on or before its day** (otherwise the first point).
+
+### 3. DataTable (optional columns)
+
+| Sheet | Column | Example | When needed |
+|---|---|---|---|
+| `Subjects` | `intrinsic_session` | `2026_11_02/17-28-23` | when the mouse has several intrinsic sessions (otherwise found from the subject in `metadata.json`) |
+| `Subjects` | `window-image` | `vasculature` | to use another image than the one of `reference-points.json` |
+| `Recordings` | `reference_point` | `2` | to force another point than the one chosen by date |
+
+The old `zero_px_x` / `zero_px_y` columns still work when there is no `reference-points.json`.
+To convert them once: `python -m physion.assembling.add_window path\DataTable.xlsx --export-points`.
+
+### 4. Build the NWB files
+
+- **New NWB files** built from the DataTable get the `window` module automatically.
+- **Existing NWB files**, or after a new segmentation / new point:
+
+  ```
+  python -m physion.assembling.add_window path\DataTable.xlsx            # adds it where missing
+  python -m physion.assembling.add_window path\DataTable.xlsx --force    # replaces it
+  ```
+  (each `--force` adds ~3 MB to the file: HDF5 does not free the replaced data, a rebuild does)
+
+### 5. Build the notebook
 
 Run [Build-Notebook-Dataviz-for-All.py](Build-Notebook-Dataviz-for-All.py) (set `folder` to the dataset folder).
-After editing the code, rerun the cell that defines `single_rec`, otherwise the old version is used.
+
+---
+
+## In your own analysis
+
+```python
+from physion.analysis.read_NWB import Data
+from physion.dataviz.window import show_window_with_FOV, show_window_with_areas
+
+data = Data('...nwb')
+window = data.load_window()   # dict: 'images', 'zero_px', 'um_per_px', 'maps', 'areas', 'areas_table', ...
+show_window_with_areas(data, with_names=True)
+```
 
 ---
 
@@ -104,18 +106,18 @@ The square is placed correctly only if all of these are right:
 | What | Setting | Status |
 |---|---|---|
 | Square size | from the NWB | reliable |
-| Scale of the window image | `Height-of-Microscope-Camera-Image-in-mm` in the intrinsic `metadata.json` (default `DEFAULT_CAMERA_HEIGHT_MM = 2.7`) | **to check** |
-| Zero position | `zero_px_x`, `zero_px_y` (your click) | depends on the click |
+| Scale of the window image | `Height-of-Microscope-Camera-Image-in-mm` in the intrinsic `metadata.json` (default 2.7 mm) | **to check** |
+| Zero position | your click (step 2) | depends on the click |
 | Directions of the stage axes in the image | `STAGE_X_SIGN`, `STAGE_Y_SIGN` (+1 or −1) | **to check** |
 | Rotation of the stage axes in the image | `STAGE_ANGLE_DEG` | **to check** (0 for now) |
 
-These constants are at the top of [../utils_/window_FOV.py](../utils_/window_FOV.py).
+These constants are at the top of `physion/dataviz/window.py`. They are applied when plotting, so changing them needs no NWB rebuild.
 
 ### How to check
 
 - **Blood vessels**: the large surface vessels must be at the same place in the 2P image and in the window image under the square.
   - The vessels are too big or too small: the scale (2.7 mm) is wrong.
-  - The vessels are shifted: `zero_px` is wrong.
+  - The vessels are shifted: the zero point is wrong.
   - The vessels are mirrored or rotated: `STAGE_X_SIGN` / `STAGE_Y_SIGN` / `STAGE_ANGLE_DEG` are wrong.
   - Check first with the 2P image of the zero (at the surface, so the vessels are clear), then with a shallow recording far from the zero.
 - **Directions of the axes**: move the stage by +500 µm in X, then in Y, and take one image each time.
@@ -127,27 +129,13 @@ These constants are at the top of [../utils_/window_FOV.py](../utils_/window_FOV
 
 ---
 
-## Other settings
-
-In [../utils_/window_FOV.py](../utils_/window_FOV.py):
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `AREA_COLORS` | `{1: 'tab:red', -1: 'tab:blue'}` | color of the areas by visual field sign |
-| `alpha` (argument of `show_window_with_areas`) | `0.3` | transparency of the areas |
-| `color` (argument of `show_window_with_FOV` / `show_window_with_areas`) | `'green'` | color of the FOV square |
-| `DISPLAY_MAX_PX` | `600` | size of the window image in the figure (keeps the `.svg` small; the positions are not affected) |
-
----
-
 ## Messages and what they mean
 
 | Message | What to do |
 |---|---|
-| `no DataTable*.xlsx in ...` | put the DataTable in the dataset folder |
-| `subject "...": no "intrinsic_session" in DataTable, using ...` | fill in `intrinsic_session` for this mouse |
-| `no window image found for subject ...` | no intrinsic session for this mouse in `Processed/intrinsic_img/` |
-| `no zero_px in DataTable` | click the zero (step 2) and fill in `zero_px_x` / `zero_px_y` |
+| `no window imaging in the NWB file` | run `python -m physion.assembling.add_window path\DataTable.xlsx` |
+| `no reference point (FOV coordinates GUI)` | click the zero (step 2), then `add_window ... --force` |
+| `no segmentation (Retinotopic-Maps notebook)` | segment (step 1), then `add_window ... --force` |
 | `no FOV coordinates in NWB` | old NWB without the stage position: rebuild the NWB with the current physion |
-| `no segmentation.npy` | run the segmentation (step 3) |
-| `segmentation map (...) and window image (...) have different aspect ratios` | the window image is not from the same camera as the maps: use a `vasculature*.tif` of the segmented session |
+| `several intrinsic sessions ...` (when building) | set `intrinsic_session` in the `Subjects` sheet |
+| `maps (...) and window image (...) have different aspect ratios` | the window image is not from the same camera as the maps: use a `vasculature*.tif` of the segmented session |

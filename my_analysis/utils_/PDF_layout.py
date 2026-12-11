@@ -3,6 +3,16 @@ import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from physion.utils  import plot_tools as pt
 import matplotlib.pyplot as plt  #try to remove this
+import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
+
+
+def figure_to_array(fig):
+    """ matplotlib Figure -> RGB numpy array (to place figures on the PDF pages) """
+    canvas = FigureCanvas(fig)
+    canvas.draw()
+    return np.asarray(canvas.buffer_rgba())[:, :, :3].copy()   # drop the alpha channel
+
 
 class PDF:
 
@@ -388,20 +398,16 @@ class PDF_ori_tuning:
         self.AXs['Responsiveness vs angle c=1']   = self.fig.add_subplot(gs[6:8, 1])
         self.AXs['Responsiveness vs angle c=any'] = self.fig.add_subplot(gs[6:8, 2])
 
-        # Bottom left column (stacked)
-        self.AXs['Responsiveness per contrast'] = self.fig.add_subplot(gs[8:9, 0])
-        self.AXs['Selectivity']                 = self.fig.add_subplot(gs[9:10, 0])
-        self.AXs['Tuning curve']                = self.fig.add_subplot(gs[10:11, 0])
+        # Bottom: tuning (tuning_methods figures, proportions kept)
+        self.AXs['Responsiveness per contrast'] = self.fig.add_subplot(gs[8:10, 0])
+        self.AXs['Selectivity']                 = self.fig.add_subplot(gs[8:10, 1:3])
+        self.AXs['Tuning curve']                = self.fig.add_subplot(gs[10:12, 0:2])
         # --- Titles + debug
         for name, ax in self.AXs.items():
             
             ax.set_title(name, loc='left', fontsize=9)
 
             ax.set_facecolor((1, 0, 0, 0.08))  # light debug tint
-
-        print("len self.AXs", len(self.AXs))
-        for k, ax in self.AXs.items():
-            print(k, ax)
 
     def fill_PDF(self, 
                  traces, 
@@ -422,7 +428,6 @@ class PDF_ori_tuning:
             #ax.clear()  # safer than axis('off')
 
             if self.debug:
-                print("debuuug")
                 ax.set_facecolor((1, 0, 0, 0.08))
             
             ax.set_title(key, loc='left', fontsize=9)
@@ -458,18 +463,18 @@ class PDF_ori_tuning:
                 ax.axis('off')
 
             elif key == 'Responsiveness per contrast':
-                ax.imshow(resp_con, aspect='auto')
-                ax.set_aspect('auto')
+                ax.imshow(resp_con)     # aspect kept (not stretched)
                 ax.axis('off')
 
             elif key == 'Selectivity':
-                ax.imshow(selectivity, aspect='auto')
-                ax.set_aspect('auto')
+                ax.set_title('Tuned ROIs (shuffle test)', loc='left', fontsize=9)
+                ax.imshow(selectivity)
                 ax.axis('off')
 
             elif key == 'Tuning curve':
-                ax.imshow(tun_curve, aspect='auto')
-                ax.set_aspect('auto')
+                ax.set_title('Aligned tuning curves (dashed: same trials, solid: cross-validated)',
+                             loc='left', fontsize=9)
+                ax.imshow(tun_curve)
                 ax.axis('off')
 
 class PDF_contrast_sensitivity:
@@ -503,11 +508,6 @@ class PDF_contrast_sensitivity:
         self.AXs['Responsiveness vs contrast Im=2']   = self.fig.add_subplot(gs[6:8, 1])
         self.AXs['Responsiveness vs contrast Im=any'] = self.fig.add_subplot(gs[6:8, 2])
 
-        # --- Titles + debug
-        
-        print("len self.AXs", len(self.AXs))
-        for k, ax in self.AXs.items():
-            print(k, ax)
 
     def fill_PDF(self, 
                  traces, 
@@ -532,7 +532,6 @@ class PDF_contrast_sensitivity:
             #ax.clear()  # safer than axis('off')
 
             if self.debug:
-                print("debuuug")
                 ax.set_facecolor((1, 0, 0, 0.08))
             
             ax.set_title(key, loc='left', fontsize=9)

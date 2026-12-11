@@ -16,23 +16,12 @@ from physion.intrinsic import tools as intrinsic_analysis
 import matplotlib.pylab as plt
 from PIL import Image
 sys.path += ['../utils_']
-from PDF_layout import PDF4
-from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
+from PDF_layout import PDF4, figure_to_array
 from matplotlib.backends.backend_pdf import PdfPages
 import pandas as pd
 from pathlib import Path
 
 #%%
-def figure_to_array(fig):
-            """Convert a matplotlib Figure to a NumPy array"""
-            canvas = FigureCanvas(fig)
-            canvas.draw()
-            buf = np.asarray(canvas.buffer_rgba())[..., :3] 
-            #buf = canvas.tostring_rgb()
-            #ncols, nrows = fig.canvas.get_width_height()
-            #fig_arr = np.frombuffer(buf, dtype=np.uint8).reshape(nrows, ncols, 3)
-            return buf #fig_arr
-
 def generate_figures(dataFolder, segmentation_params):
     # fig 1 :vasculature picture
     imVasc = np.array(Image.open(os.path.join(dataFolder, 'vasculature.tif')))

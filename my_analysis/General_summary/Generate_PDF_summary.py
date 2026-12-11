@@ -14,17 +14,15 @@ from physion.dataviz.raw import plot as plot_raw
 
 from scipy import stats
 base_path = os.path.join(os.path.expanduser('~'), 'Desktop', 'NWBs')
-import random
 
 sys.path += ['../']
-from PDF_layout import PDF, PDF2, PDF3, PDF3_
+from utils_.PDF_layout import PDF, PDF2, PDF3, PDF3_, figure_to_array
 from matplotlib.backends.backend_pdf import PdfPages
 
-from utils_.General_overview_episodes import plot_dFoF_per_protocol, plot_dFoF_per_protocol2
-from utils_.Responsiveness_methods import plot_responsiveness_per_protocol, plot_responsiveness2_per_protocol
+from utils_.General_overview_episodes import plot_dFoF_per_protocol
+from utils_.Responsiveness_methods import plot_responsiveness_per_protocol, plot_responsiveness2_per_protocol, plot_protocol_responsiveness
+from utils_.contrast_angle_sensitivity_methods import find_available_settings, get_roiIndex
 
-from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
-import random
 import time
 
 from physion.analysis.read_NWB import Data, scan_folder_for_NWBfiles
@@ -34,98 +32,6 @@ from pathlib import Path
 #######################################################################################################
 ##################################### FUNCTIONS #######################################################
 ####################################################################################################### 
-def find_available_settings(data, debug=False):
-
-    settings = {'running': {'fig_fraction': 1,
-                                                   'subsampling': 1,
-                                                   'color': '#1f77b4'},
-                'facemotion': {'fig_fraction': 1,
-                                                   'subsampling': 1,
-                                                   'color': 'purple'},
-                'pupil': {'fig_fraction': 2,
-                                                  'subsampling': 1,
-                                                  'color': '#d62728'},
-                'CaImaging': {'fig_fraction': 10,
-                                                   'subsampling': 1,
-                                                   'subquantity': 'dF/F',
-                                                   'color': '#2ca02c'}}
-
-    
-
-    attributes = ['facemotion', 'pupil', 'dFoF']
-    
-    missing = [attr for attr in attributes if not hasattr(data, attr)]  # for objects
-
-    if debug:
-        if missing:
-            print(f"Missing attributes: {missing}")
-        else:
-            print("All attributes exist")
-    
-    if missing==['pupil']:
-        if debug:
-            print("only pupil diameter missing")
-        settings = {'running': {'fig_fraction': 1,
-                                                   'subsampling': 1,
-                                                   'color': '#1f77b4'},
-                        'facemotion': {'fig_fraction': 1,
-                                                   'subsampling': 1,
-                                                   'color': 'purple'},
-                        'CaImaging': {'fig_fraction': 10,
-                                                   'subsampling': 1,
-                                                   'subquantity': 'dF/F',
-                                                   'color': '#2ca02c'}}
-    
-    if missing==['facemotion']:
-        if debug:
-            print("only pupil diameter missing")
-        settings = {'running': {'fig_fraction': 1,
-                                               'subsampling': 1,
-                                               'color': '#1f77b4'},
-                        'pupil': {'fig_fraction': 2,
-                                          'subsampling': 1,
-                                          'color': '#d62728'},
-                        'CaImaging': {'fig_fraction': 10,
-                                               'subsampling': 1,
-                                               'subquantity': 'dF/F',
-                                               'color': '#2ca02c'}}
-        
-    if missing==['dFoF']:
-        if debug:
-            print("only Ca imaging missing")
-        settings = {'running': {'fig_fraction': 1,
-                                               'subsampling': 1,
-                                               'color': '#1f77b4'},
-                    'facemotion': {'fig_fraction': 1,
-                                                   'subsampling': 1,
-                                                   'color': 'purple'},
-                    'pupil': {'fig_fraction': 2,
-                                          'subsampling': 1,
-                                          'color': '#d62728'}}
-                        
-    
-    if missing==['facemotion', 'pupil']:
-        if debug:
-            print('facemotion and pupil diameter missing')
-        settings = {'running': {'fig_fraction': 1,
-                                               'subsampling': 1,
-                                               'color': '#1f77b4'},
-                    'CaImaging': {'fig_fraction': 10,
-                                               'subsampling': 1,
-                                               'subquantity': 'dF/F',
-                                               'color': '#2ca02c'}}
-        
-    return settings
-
-def figure_to_array(fig):
-            """Convert a matplotlib Figure to a NumPy array"""
-            canvas = FigureCanvas(fig)
-            canvas.draw()
-            buf = canvas.tostring_rgb()
-            ncols, nrows = fig.canvas.get_width_height()
-            fig_arr = np.frombuffer(buf, dtype=np.uint8).reshape(nrows, ncols, 3)
-            return fig_arr
-
 def plot_barplot_per_protocol(ep, AX, idx, p, subplots_n):
         
     t0 = max([0, ep.time_duration[0]-1.5])
@@ -166,81 +72,7 @@ def plot_barplot_per_protocol(ep, AX, idx, p, subplots_n):
 
     return 0
 
-def get_roiIndex(data, type='pos'):
-    session_summary = {'significant':[], 'value':[]}
-
-    for roi_n in range(data.nROIs):
-        ep = EpisodeData(data,
-                        protocol_name='Natural-Images-4-repeats',
-                        quantities=['dFoF'], 
-                        verbose=False)
-
-        t0 = max([0, ep.time_duration[0]-1.5])
-        stat_test_props = dict(interval_pre=[-1.5,0],                                   
-                                interval_post=[t0, t0+1.5],                                   
-                                test='ttest', 
-                                sign='both')
-
-        #roi_summary_data = ep.compute_summary_data(stat_test_props=stat_test_props,
-        #                                            #exclude_keys=['repeat'],
-        #                                            exclude_keys= list(ep.varied_parameters.keys()), # we merge different stimulus properties as repetitions of the stim. type  
-        #                                            response_significance_threshold=0.05,
-        #                                            response_args=dict(roiIndex=roi_n))
-        
-        roi_summary_data = pre_post_statistics(ep,
-                                               episode_cond = ep.find_episode_cond(),
-                                               response_args = dict(roiIndex=roi_n),
-                                               response_significance_threshold=0.05,
-                                               stat_test_props=stat_test_props,
-                                               repetition_keys=list(ep.varied_parameters.keys()))
-        
-        session_summary['significant'].append(bool(roi_summary_data['significant']))
-        session_summary['value'].append(roi_summary_data['value'])
-
-    resp_cond = session_summary['significant']
-    pos_cond = resp_cond.copy()
-    neg_cond = resp_cond.copy()
- 
-    for i in range(len(resp_cond)):
-        if resp_cond[i]==False:
-            pos_cond[i]=False
-            neg_cond[i]=False
-        else: 
-            if session_summary['value'][i]>0:
-                pos_cond[i]=True
-                neg_cond[i]=False
-            else: 
-                pos_cond[i]=False
-                neg_cond[i]=True
-
-    pos_roi = np.where(pos_cond)[0]
-    neg_roi = np.where(neg_cond)[0]
-    ns_roi = np.where(~np.array(resp_cond))[0]
-
-    found = True
-
-    if type=='pos':
-        if len(pos_roi) > 0:
-            roiIndex = random.choice(pos_roi)
-        else:
-            print("No positive ROIs found — choosing from non-significant set instead.")
-            found = False
-            roiIndex = random.choice(ns_roi)
-
-    elif type=='neg':
-        if len(neg_roi) > 0:
-            roiIndex = random.choice(neg_roi)
-        else:
-            print("No negative ROIs found — choosing from non-significant set instead.")
-            roiIndex = random.choice(ns_roi)
-            found = False
-
-    elif type=='ns':
-        roiIndex = random.choice(ns_roi) 
-
-    return roiIndex, found
-
-def generate_figures(data_s, cell_type='nan', subplots_n=9, data_type = 'Sofia'):
+def generate_survey_figures(data_s, cell_type='nan', subplots_n=9, data_type = 'Sofia'):
     start_time = time.time()
     # Generate figures per session 
 
@@ -302,11 +134,11 @@ def generate_figures(data_s, cell_type='nan', subplots_n=9, data_type = 'Sofia')
         fig5, _ = plot_dFoF_per_protocol(data_s=[data], protocols=protocols, subplots_n=subplots_n)
         
         roiIndex, found = get_roiIndex(data, type='pos')
-        fig6, _ = plot_dFoF_per_protocol2(data_s=[data], roiIndex=roiIndex, found=found)
+        fig6, _ = plot_dFoF_per_protocol(data_s=[data], split=False, index=roiIndex, found=found)
         roiIndex, found = get_roiIndex(data, type='neg')
-        fig7, _ = plot_dFoF_per_protocol2(data_s=[data], roiIndex=roiIndex, found=found)
+        fig7, _ = plot_dFoF_per_protocol(data_s=[data], split=False, index=roiIndex, found=found)
         roiIndex, found = get_roiIndex(data, type='ns')
-        fig8, _ = plot_dFoF_per_protocol2(data_s=[data], roiIndex=roiIndex, found=found)
+        fig8, _ = plot_dFoF_per_protocol(data_s=[data], split=False, index=roiIndex, found=found)
         fig9, AX9 = pt.figure(axes = (len(protocols),1))
         fig10, AX10 = pt.figure(axes = (len(protocols),1))
   
@@ -314,7 +146,7 @@ def generate_figures(data_s, cell_type='nan', subplots_n=9, data_type = 'Sofia')
 
         for idx, p in enumerate(protocols):
             ep = EpisodeData(data, protocol_name=p, quantities=['dFoF'])
-            plot_responsiveness_per_protocol(ep, nROIs, AX9, idx, p)
+            plot_protocol_responsiveness(ep, nROIs, AX9, protocol=p, idx=idx) # one session
             plot_barplot_per_protocol(ep, AX10, idx, p, subplots_n)
         
         fig1 = figure_to_array(fig1)
@@ -328,14 +160,14 @@ def generate_figures(data_s, cell_type='nan', subplots_n=9, data_type = 'Sofia')
         fig9 = figure_to_array(fig9)
         fig10 = figure_to_array(fig10)
 
-        create_PDF(dict_annotation, fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10, cell_type)
+        create_survey_PDF(dict_annotation, fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10, cell_type)
 
     elapsed = time.time() - start_time
     print(f"Execution time: {elapsed:.2f} seconds")
         
     return 0    
 
-def create_PDF(dict_annotation, fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10, cell_type):
+def create_survey_PDF(dict_annotation, fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9, fig10, cell_type):
     try: 
         pdf1 = PDF()
         pdf1.fill_PDF(dict_annotation, fig1, fig2, fig3, fig4)
@@ -418,7 +250,7 @@ def plot_barplot2_per_protocol(data_s, AX,idx,  p, subplots_n):
     
     return 0
 
-def generate_figures_GROUP(data_s, subplots_n):
+def generate_survey_figures_GROUP(data_s, subplots_n):
     start_time = time.time()  
 
     protocols = [p for p in data_s[0].protocols 
@@ -449,7 +281,7 @@ def generate_figures_GROUP(data_s, subplots_n):
     print(f"Total time: {elapsed:.2f} seconds")
     return fig1, fig2, fig3, fig4
 
-def create_group_PDF(fig1, fig2, fig3, fig4, cell_type):
+def create_survey_group_PDF(fig1, fig2, fig3, fig4, cell_type):
     try: 
         
         pdf1 = PDF2()
@@ -505,7 +337,7 @@ for idx, filename in enumerate(SESSIONS['files']):
 #%% [markdown]
 # ## All individual files
 #%%
-generate_figures(data_s, cell_type='NDNF-opto', subplots_n=5, data_type = 'Sofia')
+generate_survey_figures(data_s, cell_type='NDNF-opto', subplots_n=5, data_type = 'Sofia')
 #%% [markdown]
 # ## YANN DATASET
 
@@ -534,7 +366,7 @@ for idx, filename in enumerate(SESSIONS['files']):
 #%% [markdown]
 # ## All individual files
 #%%
-#generate_figures(data_s, cell_type='NDNF_YANN', subplots_n=5, data_type = 'Yann')
+#generate_survey_figures(data_s, cell_type='NDNF_YANN', subplots_n=5, data_type = 'Yann')
 #%% [mardown]
 # ## GROUPED ANALYSIS
 #%%
@@ -551,8 +383,8 @@ fig1, _     = plot_dFoF_per_protocol(data_s=data_s, protocols=protocols)
 
 '''
 #%%
-#fig1, fig2, fig3, fig4 = generate_figures_GROUP(data_s, subplots_n=5)
-#create_group_PDF(fig1, fig2, fig3, fig4, 'NDNF_YANN')
+#fig1, fig2, fig3, fig4 = generate_survey_figures_GROUP(data_s, subplots_n=5)
+#create_survey_group_PDF(fig1, fig2, fig3, fig4, 'NDNF_YANN')
 
 ##################################################################################################################################
 ##################################################################################################################################
@@ -589,11 +421,11 @@ for idx, filename in enumerate(SESSIONS['files']):
 # ## All individual files
 #%%
 
-#generate_figures(data_s, cell_type='NDNF', subplots_n=5, data_type = 'Sofia')
+#generate_survey_figures(data_s, cell_type='NDNF', subplots_n=5, data_type = 'Sofia')
 
 #%% [mardown]
 # ## GROUPED ANALYSIS
 #%%
 
-#fig1, fig2, fig3, fig4 = generate_figures_GROUP(data_s, subplots_n=5)
-#create_group_PDF(fig1, fig2, fig3, fig4, 'NDNF')
+#fig1, fig2, fig3, fig4 = generate_survey_figures_GROUP(data_s, subplots_n=5)
+#create_survey_group_PDF(fig1, fig2, fig3, fig4, 'NDNF')

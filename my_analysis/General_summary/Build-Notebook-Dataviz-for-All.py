@@ -6,7 +6,7 @@ import numpy as np
 sys.path += ['../physion/src', '../../physion/src'] # add src code directory for physion
 sys.path += ['../'] # my_analysis folder (for utils_)
 from physion.utils import plot_tools as pt
-from utils_.window_FOV import show_window_with_FOV, show_window_with_areas
+from physion.dataviz.window import show_window_with_FOV, show_window_with_areas
 
 from physion.analysis.read_NWB import Data,\
     scan_folder_for_NWBfiles
@@ -19,7 +19,10 @@ pt.set_style('dark')
 
 # %%
 from pathlib import Path
-folder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments', 'opto', 'vision-survey-opto', 'Thy1GCaMP-NDNF-Cre')
+#folder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments', 'opto', 'vision-survey-opto', 'Thy1GCaMP-NDNF-Cre')
+folder = os.path.join(os.path.expanduser('~'), 'DATA', 'In_Vivo_experiments', 'Vision-survey', 'NDNF-FLIP-NR1-FLOX')
+#folder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments', 'opto', 'ffSG-8ori-2contrasts-opto', 'SST-Cre')
+#folder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments', 'opto', 'ffSG-2ori-8contrasts-opto', 'SST-Cre')
 
 notebook_folder =\
     os.path.join(os.path.expanduser('~'), 
@@ -28,6 +31,10 @@ notebook_folder =\
 redo_figs = True
 
 dataset = scan_folder_for_NWBfiles(folder)
+# filenames = [\
+#     '2026_11_17-16-29-08',
+#     ]
+# dataset = scan_folder_for_NWBfiles(folder, from_filenames=filenames)
 
 # %%
 quantity = 'dFoF'
@@ -75,7 +82,7 @@ def single_rec(filename):
         # one figure (2 rows x 3 columns):
         #   top:    window + zero (cross) + FOV (square) | window + visual areas + FOV | (empty)
         #   bottom: meanImg | max projection | meanImg with ROIs
-        #   (window: DataTable.xlsx and Processed/ in `folder`)
+        #   (window: "window" module of the NWB file, see physion.assembling.add_window)
         #   square panels (ax_scale) and a small gap between the rows (hspace),
         #   just enough for the 2-line titles of the window panels
         fig, AX = pt.figure(axes=(3,2), ax_scale=(1.3,2.4),
@@ -84,7 +91,7 @@ def single_rec(filename):
         # --- top row: cranial window ---
         for func, ax in zip([show_window_with_FOV, show_window_with_areas], AX[0]):
             try:
-                func(data, folder, ax=ax)
+                func(data, ax=ax)
             except BaseException as be:
                 print(' [!!] %s: %s' % (func.__name__, be))
                 ax.axis('off')

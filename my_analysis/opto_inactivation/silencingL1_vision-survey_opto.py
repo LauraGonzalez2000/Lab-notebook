@@ -14,102 +14,8 @@ pt.set_style('manuscript')
 
 #%%
 #functions
-def plot_effect(Ep,
-                roi=None,
-                title=''):
-    
-    fig, AX = pt.figure(\
-        ax_scale=(1.5,0.95),
-        axes=(3,4),
-        wspace=0.5, hspace=1, top=4.5)
-    
-    fig2, AX2 = pt.figure(\
-        ax_scale=(1.5,0.95),
-        axes=(1,1),
-        wspace=0.5, hspace=1, top=4.5)
-
-    fig.suptitle(title)
-
-    if roi is None:
-        dFoF = Ep.dFoF.mean(axis=1)
-    else:
-        dFoF = Ep.dFoF[:,roi,:]
-
-    LED_on = Ep.opto.mean(axis=1)>0
-    conditions = [('vis. stim', ~LED_on),('vis. stim + OPTO', LED_on)]
-    contrasts = [0.5, 1]
-
-    amplitudes = []
-    amplitudes_sem = []
-    for i, (label, led_cond) in enumerate(conditions):
-        for j, c in enumerate(contrasts):
-
-            ax = AX[i][j]
-
-            trial_cond = (Ep.find_episode_cond('contrast', value=c)\
-                          & led_cond)
-            
-            pt.plot(Ep.t,
-                    dFoF[trial_cond].mean(axis=0),
-                    stats.sem(dFoF[trial_cond], axis=0),
-                    ax=ax)
-
-            pt.annotate(ax, f'c={c}\n {label}',(0.5, 1),ha='center',va='bottom')
-
-            if i==1: 
-                ax.axvspan(-1, 3, color='navy',alpha=0.2, lw=0, zorder=-10)
-            
-            ax.axvspan(0, 2, color='grey', alpha=0.3, lw=0, zorder=-10)
-            #ax.axis('off')
-            bsl_start= 0
-            bsl_end = 3000
-            resp_start = 3000
-            resp_end = 5000
-
-            baseline = dFoF[trial_cond].mean(axis=0)[bsl_start:bsl_end].mean(axis=0)
-            response = dFoF[trial_cond].mean(axis=0)[resp_start:resp_end].mean(axis=0)
-            amplitudes.append(response-baseline)
-
-          
-            baseline_trials = dFoF[trial_cond][:, bsl_start:bsl_end].mean(axis=1)
-            response_trials = dFoF[trial_cond][:, resp_start:resp_end].mean(axis=1)
-            amplitudes_sem.append((response_trials - baseline_trials).std() / np.sqrt(len(response_trials)))
-
-         
-            ax.axhline(xmin=3/8,
-                       xmax=5/8,
-                       y = response, 
-                       color="red")
-            
-            ax.axhline(xmin=0,
-                       xmax=3/8,
-                       y = baseline, 
-                       color="blue")
-        
-    pt.bar(y=[amplitudes[0],amplitudes[2],amplitudes[1],amplitudes[3]],
-           x = [0, 1.2, 2.8, 4],
-           sy=[amplitudes_sem[0],amplitudes_sem[2],amplitudes_sem[1],amplitudes_sem[3]],
-           ax=AX2, 
-           COLORS=["darkgray", "slateblue", "dimgrey", "midnightblue"])
-    
-    pt.set_plot(ax=AX2, 
-                num_xticks=4,
-                xticks=[0, 1.2, 2.8, 4],
-                xticks_labels=['c=0.5',
-                               'c=0.5 \n opto',
-                               'c=1.0',
-                               'c=1.0 \n opto'], 
-                ylabel='Δ ΔF/F', 
-                xticks_rotation=0)
-
-
-    pt.set_common_ylims(AX)
-
-    #pt.draw_bar_scales(AX[0][0], Ybar=0.2, Ybar_label='0.2$\\Delta$F/F',
-    #                   Xbar=1, Xbar_label='1s')
-    
-    
-    return fig
+sys.path += ['../']
+from utils_.opto_methods import plot_effect
 
 # %%
 datafolder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments','opto', 'vision-survey-opto','NDNF-Cre','NWBs')
@@ -184,7 +90,7 @@ for i in range(60):
             ax.annotate("LED OFF episode",xy=(1,2))
 
 #%%
-fig = plot_effect(Ep, 
+fig = plot_effect(Ep, contrasts=Ep.varied_parameters['contrast'],
             title='%s\n **ALL ROIs (mean dFoF) **\n\n' % data.filename+\
                 'neuropil-substraction-factor=%.2f' % NEUROPIL_FACTOR)
 
@@ -194,7 +100,7 @@ data = Data(SESSIONS['files'][index])
 data.build_dFoF(neuropil_correction_factor=NEUROPIL_FACTOR)
 Ep = EpisodeData(data, protocol_id=0, quantities=['dFoF', 'opto'])
 for roi in range(data.nROIs):
-    fig = plot_effect(Ep, roi=roi,
+    fig = plot_effect(Ep, roi=roi, contrasts=Ep.varied_parameters['contrast'],
                 title='%s, ROI #%i \n' % (data.filename, roi)+\
                     'neuropil-substraction-factor=%.2f' % NEUROPIL_FACTOR)
     

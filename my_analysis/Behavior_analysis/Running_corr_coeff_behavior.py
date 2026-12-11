@@ -10,7 +10,8 @@ import sys, os
 
 import numpy as np
 
-sys.path += ['../physion/src'] # add src code directory for physion
+sys.path += ['../../physion/src'] # add src code directory for physion
+sys.path += ['../']
 from physion.analysis.read_NWB import Data
 from physion.utils import plot_tools as pt
 from physion.analysis.read_NWB import Data, scan_folder_for_NWBfiles
@@ -20,6 +21,7 @@ from physion.analysis.episodes.build import EpisodeData
 import matplotlib.pyplot as plt
 
 from utils_.General_overview_episodes import compute_high_arousal_cond
+from utils_.behavior_methods import plot_locomotion
 
 import random
 import itertools
@@ -28,58 +30,6 @@ from pathlib import Path
 running_speed_threshold = 0.5  #cm/s
 
 #%%
-def plot_locomotion(data,  
-                    protocol,
-                    running_speed_threshold=0.5,
-                    pupil_threshold=2.9, 
-                    pre_stim = 0):
-
-    episodes = EpisodeData(data, 
-                           quantities=['dFoF', 'running_speed', 'pupil'], 
-                           protocol_name=protocol, 
-                           prestim_duration=pre_stim)
-
-    HMcond = compute_high_arousal_cond(episodes, 
-                                       pre_stim = pre_stim,
-                                       pupil_threshold = pupil_threshold, 
-                                       running_speed_threshold = running_speed_threshold, 
-                                       metric = 'locomotion')
-
-    episode_n = random.randint(0, episodes.dFoF.shape[0]-1) #chosen randomly 1 
-    
-    fig, AX = plt.subplots(1, 1, figsize=(4, 2)) 
-    fig.subplots_adjust(hspace=0.8)
-    
-    start = int(pre_stim*1000)
-    end = int(start + episodes.time_duration[0]*1000)
-
-    
-    start_sec = 0
-    end_sec = int(episodes.time_duration[0])
-    
-    state = ['active' if HMcond[episode_n] else 'resting']
-    color = 'orangered' if HMcond[episode_n] else 'grey'
-    #color = 'blue' 
-    
-    AX.plot(episodes.t, episodes.running_speed[episode_n, :],color=color)
-    AX.hlines(episodes.running_speed[episode_n, start:end].mean(axis=0),
-                  xmin = start_sec,
-                  xmax = end_sec,
-                  color='dimgray',
-                  linestyle=':')
-    
-    AX.axvspan(0, episodes.time_duration[0], color='lightgrey')
-    
-    AX.set_xlabel('Time (s)', fontsize=9)
-    AX.set_ylabel('locomotion (cm/s)', fontsize=9)
-    AX.annotate('Visual stimulation', (0.30, 1), color='black', xycoords='axes fraction', va='top', fontsize=7)
-    AX.tick_params(axis='both', labelsize=7, pad=1, direction='out', length=4, width=1)
-    AX.grid(False)
-    AX.tick_params(axis='both', which='both', bottom=True, left=True)
-    AX.axhline(0.5, color="crimson")
-    
-    return fig, AX
-
 def plot_average_visually_evoked_activity(data_s,
                                               dataIndex=None,
                                               roiIndex=None,

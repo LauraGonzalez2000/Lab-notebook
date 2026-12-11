@@ -78,6 +78,53 @@ def fix_protocol_names(data, verbose=False):
     return data
 
 
+def build_quantities(data, dFoF_npc=0, verbose=False):
+    """
+    dFoF first: it selects the valid ROIs and restricts rawFluo / neuropil / redcell to them,
+    then correctedFluo (neuropil factor 1) and its Zscore are built on the same ROIs
+    (built before build_dFoF, the Zscore kept all the ROIs -> rows not matching the other arrays)
+    """
+    data.build_dFoF(neuropil_correction_factor=dFoF_npc, verbose=verbose)
+    data.build_correctedFluo(neuropil_correction_factor=1, verbose=verbose)
+    data.build_Zscore(quantity='correctedFluo')
+
+
+def load_session(path, verbose=False):
+    data = Data(path)
+    build_quantities(data, verbose=verbose)
+    data.build_visual_stim()
+    fix_protocol_names(data, verbose=verbose)
+    return data
+
+
+RESPONSIVENESS_KW = dict(alpha=0.05, t_window=1.0,
+                         repetition_keys=['repeat', 'contrast', 'radius'],
+                         filtering_cond=None, param=None, param_type=None)
+
+
+def responsive_mask(Ep, nROIs, quantity='Zscore_correctedFluo'):
+    resp, _, _ = calc_responsiveness2(Ep, nROIs, quantity=quantity, **RESPONSIVENESS_KW)
+    return np.asarray(resp, dtype=bool)
+
+
+def cell_mask(data, cells='all'):
+    """
+    cells: 'all', 'red' (red-labelled ROIs, data.redcell) or 'green' (not red-labelled)
+    without any red label in the session -> all ROIs, with a warning
+    returns (boolean mask over the valid ROIs, description for the titles)
+    """
+    all_rois = np.ones(data.nROIs, dtype=bool)
+    if cells == 'all':
+        return all_rois, 'all ROIs'
+    if cells not in ('red', 'green'):
+        raise ValueError("cells must be 'all', 'red' or 'green', not %r" % cells)
+    red = np.asarray(data.redcell, dtype=bool)
+    if not red.any():
+        print('[!!] %s: no red-labelled ROI -> all ROIs used' % data.filename)
+        return all_rois, 'all ROIs (no red label)'
+    return (red, 'red ROIs') if cells == 'red' else (~red, 'green ROIs')
+
+
 def get_protocol_id(data, protocol_name):
     names = list(data.protocols)
     if protocol_name not in names:
@@ -487,7 +534,7 @@ def led_color(s):
 # Choose session + protocol
 # ------------------------------------------------------------------
 file = '2026_11_05-15-09-25.nwb'
-file = '2026_11_05-17-05-23.nwb'
+#file = '2026_11_05-17-05-23.nwb'
 session = select_sessions(file=file)[0]
 path = session_path(session)
 color = led_color(session)
@@ -496,63 +543,61 @@ color = led_color(session)
 # 'protocol-natural-images', 'protocol-looming'
 PROTOCOL_NAME = 'protocol-center-patch'
 NEUROPIL_FACTORS = [0, 0.7, 1.0]
-N_EXAMPLE_ROIS = 120
+N_EXAMPLE_ROIS = 30
+CELLS = 'green'   # 'all', 'red' (red-labelled ROIs) or 'green'; 'red' without labels -> all, with a warning
 
 # %% load data
-data = Data(path)
-data.build_rawFluo()
-data.build_neuropil()
-data.build_correctedFluo(neuropil_correction_factor=1, verbose=VERBOSE)
-data.build_Zscore(quantity='correctedFluo')
-data.build_dFoF(neuropil_correction_factor=0)
-data.build_visual_stim()
-fix_protocol_names(data, verbose=VERBOSE)
+data = load_session(path, verbose=VERBOSE)
 protocol_id = get_protocol_id(data, PROTOCOL_NAME)
 if VERBOSE:
     print('protocols:', list(data.protocols), '-> using', protocol_id, PROTOCOL_NAME)
+    print('%i valid ROIs, %i red-labelled' % (data.nROIs, data.redcell.sum()))
 
-# %% MEAN ALL ROIS
+# %% MEAN ALL ROIS (of the CELLS group)
 Ep = EpisodeData(data, protocol_id=protocol_id,
                  quantities=QUANTITIES,
                  prestim_duration=2,
                  verbose=VERBOSE)
 LED_masks = find_EP_LED_on_off(Ep, verbose=VERBOSE)
-title = make_title(data, Ep.protocol_name, 'mean over all valid ROIs (%s)' % data.nROIs)
+cells, cells_desc = cell_mask(data, CELLS)
+rois = np.flatnonzero(cells)
+title = make_title(data, Ep.protocol_name, 'mean over %s (%s/%s)' % (cells_desc, len(rois), data.nROIs))
 
-plot_traces(Ep, title=title, average_by='stimulus', LED_masks=LED_masks,
+plot_traces(Ep, roi=rois, title=title, average_by='stimulus', LED_masks=LED_masks,
             traces='raw_fluo', color_led=color, verbose=VERBOSE)
 
-plot_traces(Ep, title=title, average_by='stimulus', LED_masks=LED_masks,
+plot_traces(Ep, roi=rois, title=title, average_by='stimulus', LED_masks=LED_masks,
             traces='Zscore_correctedFluo', color_led=color, verbose=VERBOSE)
-plot_variation_trace(Ep, LED_masks=LED_masks, color_led=color,
+plot_variation_trace(Ep, roi=rois, LED_masks=LED_masks, color_led=color,
                     trace='Zscore_correctedFluo', verbose=VERBOSE)
 
+# the valid ROIs depend on the neuropil factor (positive F0): re-selected for each factor
 for npc in NEUROPIL_FACTORS:
-    data.build_dFoF(neuropil_correction_factor=npc)
+    build_quantities(data, dFoF_npc=npc)
+    cells_npc, desc_npc = cell_mask(data, CELLS)
+    if not cells_npc.any():
+        print('npc=%.1f: no valid ROI -> skipped' % npc)
+        continue
     Ep = EpisodeData(data, protocol_id=protocol_id,
                      quantities=QUANTITIES,
                      prestim_duration=2,
                      verbose=VERBOSE)
-    plot_traces(Ep, title=title + ', npc=%.1f' % npc, average_by='stimulus',
+    rois_npc = np.flatnonzero(cells_npc)
+    plot_traces(Ep, roi=rois_npc, average_by='stimulus',
+                title=make_title(data, Ep.protocol_name, 'mean over %s (%s/%s), npc=%.1f'
+                                 % (desc_npc, len(rois_npc), data.nROIs, npc)),
                 LED_masks=LED_masks, traces='dFoF', color_led=color, verbose=VERBOSE)
-    plot_variation_trace(Ep, LED_masks=LED_masks, color_led=color, verbose=VERBOSE)
+    plot_variation_trace(Ep, roi=rois_npc, LED_masks=LED_masks, color_led=color, verbose=VERBOSE)
+build_quantities(data, dFoF_npc=0)   # back to the ROIs of the other cells
 
-# %% RESPONSIVE ROIS
+# %% RESPONSIVE ROIS (of the CELLS group)
 Ep = EpisodeData(data, protocol_id=protocol_id,
                  quantities=QUANTITIES,
                  prestim_duration=2,
                  verbose=VERBOSE)
 LED_masks = find_EP_LED_on_off(Ep, verbose=VERBOSE)
-resp_roi, pos_roi, neg_roi = calc_responsiveness2(Ep,
-                                                  data.nROIs,
-                                                  alpha=0.05,
-                                                  t_window=1.0,
-                                                  repetition_keys=['repeat', 'contrast', 'radius'],
-                                                  filtering_cond=None,
-                                                  param=None,
-                                                  param_type=None,
-                                                  quantity="Zscore_correctedFluo")
-resp_roi_indexes = np.where(resp_roi)[0]
+cells, cells_desc = cell_mask(data, CELLS)
+resp_roi_indexes = np.flatnonzero(responsive_mask(Ep, data.nROIs) & cells)
 if VERBOSE:
     print('responsive ROIs:', resp_roi_indexes)
 
@@ -560,7 +605,7 @@ if len(resp_roi_indexes) == 0:
     print('no responsive ROI')
 else:
     title = make_title(data, Ep.protocol_name,
-                       'mean over resp ROIs (%s/%s)' % (len(resp_roi_indexes), data.nROIs))
+                       'mean over resp. %s (%s/%s)' % (cells_desc, len(resp_roi_indexes), data.nROIs))
     plot_traces(Ep, roi=resp_roi_indexes, title=title, average_by='stimulus',
                 LED_masks=LED_masks, traces='raw_fluo', color_led=color, verbose=VERBOSE)
     plot_traces(Ep, roi=resp_roi_indexes, title=title, average_by='stimulus',
@@ -570,29 +615,14 @@ else:
 
 
 # %% EXAMPLE ROIS: neuropil and fluorescence time course
-example_session = select_sessions(file=file)[0]
-data = Data(session_path(example_session))
-data.build_rawFluo()
-data.build_neuropil()
-data.build_dFoF(neuropil_correction_factor=0.0)
-data.build_visual_stim()
-fix_protocol_names(data, verbose=VERBOSE)
-
-Ep = EpisodeData(data, protocol_id=get_protocol_id(data, PROTOCOL_NAME),
+# (same data as above: dFoF with neuropil factor 0; responsiveness on dFoF here)
+Ep = EpisodeData(data, protocol_id=protocol_id,
                  quantities=['dFoF', 'rawFluo', 'neuropil', 'opto'],
                  prestim_duration=2,
                  verbose=VERBOSE)
 LED_masks = find_EP_LED_on_off(Ep, verbose=VERBOSE)
-
-resp_roi, pos_roi, neg_roi = calc_responsiveness2(Ep,
-                                                  data.nROIs,
-                                                  alpha=0.05,
-                                                  t_window=1.0,
-                                                  repetition_keys=['repeat', 'contrast', 'radius'],
-                                                  filtering_cond=None,
-                                                  param=None,
-                                                  param_type=None)
-resp_roi_indexes = np.where(resp_roi)[0]
+cells, cells_desc = cell_mask(data, CELLS)
+resp_roi_indexes = np.flatnonzero(responsive_mask(Ep, data.nROIs, quantity='dFoF') & cells)
 if VERBOSE:
     print('responsive ROIs:', resp_roi_indexes)
 
@@ -600,11 +630,13 @@ random.seed(42)
 n_examples = min(N_EXAMPLE_ROIS, len(resp_roi_indexes))
 for roi in random.sample(list(resp_roi_indexes), n_examples):
     plot_traces(Ep, roi=roi,
-                title='%s, ROI %s,\n %s' % (data.filename, roi, Ep.protocol_name),
+                title='%s, ROI %s (%s),\n %s' % (data.filename, roi,
+                                                 'red' if data.redcell[roi] else 'green',
+                                                 Ep.protocol_name),
                 average_by='stimulus', LED_masks=LED_masks,
-                color_led=led_color(example_session), verbose=VERBOSE)
+                color_led=color, verbose=VERBOSE)
     plot_variation_trace(Ep, roi=roi, LED_masks=LED_masks,
-                        color_led=led_color(example_session), verbose=VERBOSE)
+                        color_led=color, verbose=VERBOSE)
 
 
 
@@ -624,28 +656,21 @@ for p in visual_protocols:
     Eps_visual.append(Ep_p)
     LED_masks_visual.append(find_EP_LED_on_off(Ep_p, verbose=VERBOSE))
 
-    resp_p, _, _ = calc_responsiveness2(Ep_p,
-                                        data.nROIs,
-                                        alpha=0.05,
-                                        t_window=1.0,
-                                        repetition_keys=['repeat', 'contrast', 'radius'],
-                                        filtering_cond=None,
-                                        param=None,
-                                        param_type=None,
-                                        quantity="Zscore_correctedFluo")
-    resp_any |= np.asarray(resp_p, dtype=bool)
+    resp_p = responsive_mask(Ep_p, data.nROIs)
+    resp_any |= resp_p
     if VERBOSE:
         print('%s: %i responsive ROIs' % (p, np.sum(resp_p)))
 
-resp_any_indexes = np.where(resp_any)[0]
+cells, cells_desc = cell_mask(data, CELLS)
+resp_any_indexes = np.flatnonzero(resp_any & cells)
 if VERBOSE:
-    print('ROIs responsive to >= 1 visual protocol:', resp_any_indexes)
+    print('%s responsive to >= 1 visual protocol:' % cells_desc, resp_any_indexes)
 
 if len(resp_any_indexes) == 0:
     print('no responsive ROI')
 else:
     title = make_title(data, 'all visual protocols merged',
-                       'mean over resp ROIs (%s/%s)' % (len(resp_any_indexes), data.nROIs))
+                       'mean over resp. %s (%s/%s)' % (cells_desc, len(resp_any_indexes), data.nROIs))
     plot_merged_traces(Eps_visual, LED_masks_visual, roi=resp_any_indexes, title=title,
                        traces='raw_fluo', color_led=color, verbose=VERBOSE)
     plot_merged_traces(Eps_visual, LED_masks_visual, roi=resp_any_indexes, title=title,
@@ -666,6 +691,7 @@ else:
 def session_opto_effect(s,
                         protocols='visual',
                         roi_mode='responsive',
+                        cells='all',
                         trace='Zscore_correctedFluo',
                         verbose=False):
     """
@@ -673,16 +699,10 @@ def session_opto_effect(s,
     for LED-off and LED-on episodes, pooled over the chosen protocols.
     protocols: 'visual' (all but grey screen) or a list of protocol names
     roi_mode : 'responsive' (responsive to >= 1 of the chosen protocols) or 'all'
+    cells    : 'all', 'red' or 'green' (see cell_mask), combined with roi_mode
     Returns a dict, or None if no responsive ROI.
     """
-    data = Data(session_path(s))
-    data.build_rawFluo()
-    data.build_neuropil()
-    data.build_correctedFluo(neuropil_correction_factor=1, verbose=verbose)
-    data.build_Zscore(quantity='correctedFluo')
-    data.build_dFoF(neuropil_correction_factor=0)
-    data.build_visual_stim()
-    fix_protocol_names(data, verbose=verbose)
+    data = load_session(session_path(s), verbose=verbose)
 
     if protocols == 'visual':
         names = [p for p in data.protocols if p != 'protocol-grey-screen']
@@ -699,20 +719,15 @@ def session_opto_effect(s,
         Eps.append(Ep_p)
         LED_masks_list.append(find_EP_LED_on_off(Ep_p, verbose=verbose))
         if roi_mode == 'responsive':
-            resp_p, _, _ = calc_responsiveness2(Ep_p, data.nROIs,
-                                                alpha=0.05, t_window=1.0,
-                                                repetition_keys=['repeat', 'contrast', 'radius'],
-                                                filtering_cond=None, param=None, param_type=None,
-                                                quantity=trace)
-            resp |= np.asarray(resp_p, dtype=bool)
+            resp |= responsive_mask(Ep_p, data.nROIs, quantity=trace)
 
+    keep, cells_desc = cell_mask(data, cells)
     if roi_mode == 'responsive':
-        rois = np.where(resp)[0]
-        if len(rois) == 0:
-            print('[%s] no responsive ROI -> skipped' % s['file'])
-            return None
-    else:
-        rois = None
+        keep = keep & resp
+    rois = np.flatnonzero(keep)
+    if len(rois) == 0:
+        print('[%s] no %s ROI -> skipped' % (s['file'], roi_mode))
+        return None
 
     off, on = [], []
     for Ep_p, (LED_on, LED_off) in zip(Eps, LED_masks_list):
@@ -725,8 +740,8 @@ def session_opto_effect(s,
                 off=np.mean(off), on=np.mean(on),
                 off_sem=stats.sem(off), on_sem=stats.sem(on),
                 n_off=len(off), n_on=len(on),
-                n_rois=data.nROIs if rois is None else len(rois),
-                n_rois_total=data.nROIs)
+                n_rois=len(rois), n_rois_total=data.nROIs,
+                cells=cells_desc)
 
 def session_group_label(s):
     opsin = '%s-%s' % (s['opsin'], s['opsin_cells']) if s.get('opsin') else 'no opsin'
@@ -788,21 +803,23 @@ SCATTER_SESSIONS = select_sessions( opsin=None)
 
 SCATTER_PROTOCOLS = 'visual'   # or e.g. ['protocol-looming']
 SCATTER_ROI_MODE = 'responsive'  # or 'all'
+SCATTER_CELLS = 'all'            # or 'red' / 'green'
 
 scatter_results = []
 for s in SCATTER_SESSIONS:
     try:
         r = session_opto_effect(s, protocols=SCATTER_PROTOCOLS,
-                                roi_mode=SCATTER_ROI_MODE, verbose=False)
+                                roi_mode=SCATTER_ROI_MODE, cells=SCATTER_CELLS, verbose=False)
     except Exception as e:
         print('[%s] failed: %s' % (s['file'], e))
         continue
     scatter_results.append(r)
     if VERBOSE and r is not None:
-        print('%s: off=%.3f, on=%.3f, ROIs %i/%i, episodes off/on %i/%i'
-              % (s['file'], r['off'], r['on'], r['n_rois'], r['n_rois_total'],
+        print('%s: off=%.3f, on=%.3f, %s %i/%i, episodes off/on %i/%i'
+              % (s['file'], r['off'], r['on'], r['cells'], r['n_rois'], r['n_rois_total'],
                  r['n_off'], r['n_on']))
 
 # %% plot
 plot_session_scatter(scatter_results,
-                     title='%s protocols, %s ROIs' % (SCATTER_PROTOCOLS, SCATTER_ROI_MODE))
+                     title='%s protocols, %s ROIs, cells: %s' % (SCATTER_PROTOCOLS, SCATTER_ROI_MODE,
+                                                                SCATTER_CELLS))

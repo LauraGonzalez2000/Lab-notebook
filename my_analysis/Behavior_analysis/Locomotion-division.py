@@ -15,6 +15,7 @@ from physion.analysis.episodes.build import EpisodeData
 
 sys.path += ['../']
 from utils_.General_overview_episodes import compute_high_arousal_cond
+from utils_.behavior_methods import plot_locomotion
 import numpy as np
 
 import matplotlib.pylab as plt
@@ -45,14 +46,14 @@ def plot_loco_pupil(data,
     for p, protocol in enumerate(protocols):
         try:
             behav_episodes = EpisodeData(data, 
-                                         quantities=['dFoF', 'Pupil', 'Running-Speed'],
+                                         quantities=['dFoF', 'pupil', 'running'],
                                          protocol_name=protocol,
                                          prestim_duration=prestim_dur,
                                          verbose=False)
         except:
             try: 
                 behav_episodes = EpisodeData(data, 
-                                 quantities=['dFoF', 'Running-Speed'],
+                                 quantities=['dFoF', 'running'],
                                  protocol_name=protocol,
                                  prestim_duration=prestim_dur,
                                  verbose=False)
@@ -65,12 +66,12 @@ def plot_loco_pupil(data,
         start = int(prestim_dur*1000)
         end = int(start + behav_episodes.time_duration[0]*1000)
         
-        ax.scatter(behav_episodes.pupil_diameter[:, start:end].mean(axis=1)[~HAcond],
-                   behav_episodes.running_speed[:, start:end].mean(axis=1)[~HAcond],
+        ax.scatter(behav_episodes.pupil[:, start:end].mean(axis=1)[~HAcond],
+                   behav_episodes.running[:, start:end].mean(axis=1)[~HAcond],
                    color='grey',
                    s=2)
-        ax.scatter(behav_episodes.pupil_diameter[:, start:end].mean(axis=1)[HAcond],
-                   behav_episodes.running_speed[:, start:end].mean(axis=1)[HAcond],
+        ax.scatter(behav_episodes.pupil[:, start:end].mean(axis=1)[HAcond],
+                   behav_episodes.running[:, start:end].mean(axis=1)[HAcond],
                    color='orangered',
                    s=2)
         
@@ -101,59 +102,6 @@ def plot_loco_pupil(data,
     
     return fig, ax
 
-def plot_locomotion(data,  
-                    protocol,
-                    running_speed_threshold=0.5,
-                    pupil_threshold=2.9, 
-                    pre_stim = 0):
-
-    episodes = EpisodeData(data, 
-                           quantities=['dFoF', 'running_speed', 'pupil'], 
-                           protocol_name=protocol, 
-                           prestim_duration=pre_stim)
-
-    HMcond = compute_high_arousal_cond(episodes, 
-                                       pre_stim = pre_stim,
-                                       pupil_threshold = pupil_threshold, 
-                                       running_speed_threshold = running_speed_threshold, 
-                                       metric = 'locomotion')
-
-    episode_n = random.randint(0, episodes.dFoF.shape[0]-1) #chosen randomly
-    
-    fig, AX = plt.subplots(1, 1, figsize=(4, 2)) 
-    fig.subplots_adjust(hspace=0.8)
-    
-    start = int(pre_stim*1000)
-    end = int(start + episodes.time_duration[0]*1000)
-    
-    start_sec = 0
-    end_sec = int(episodes.time_duration[0])
-    
-    state = ['active' if HMcond[episode_n] else 'resting']
-    color = 'orangered' if HMcond[episode_n] else 'grey'
-    #color = 'blue' 
-    print(f"Specific episode # {episode_n} ({state})") 
-    
-    AX.plot(episodes.t, episodes.running_speed[episode_n, :],color=color)
-    AX.hlines(episodes.running_speed[episode_n, start:end].mean(axis=0),
-                  xmin = start_sec,
-                  xmax = end_sec,
-                  color='dimgray',
-                  linestyle=':')
-    print("value to compare to threshold : ", episodes.running_speed[episode_n,start:end].mean(axis=0))
-
-    AX.axvspan(0, episodes.time_duration[0], color='lightgrey')
-    
-    AX.set_xlabel('Time (s)', fontsize=9)
-    AX.set_ylabel('locomotion (cm/s)', fontsize=9)
-    AX.annotate('Visual stimulation', (0.35, 1), color='black', xycoords='axes fraction', va='top', fontsize=6)
-    AX.tick_params(axis='both', labelsize=7, pad=1, direction='out', length=4, width=1)
-    AX.grid(False)
-    AX.tick_params(axis='both', which='both', bottom=True, left=True)
-    AX.axhline(running_speed_threshold, color="crimson")
-    
-    return fig, AX
-
 #%%
 datafolder = os.path.join(Path("E:/"), 'DATA', 'In_Vivo_experiments','NDNF-old-protocol',\
                            'NDNF-WT-Dec-2022','NWBs_rebuilt')
@@ -179,8 +127,8 @@ data = Data(filename,
             verbose=False)
 
 data.build_dFoF(**dFoF_options, verbose=True)
-data.build_pupil_diameter()
-data.build_running_speed()
+data.build_pupil()
+data.build_running()
 
 #%%
 fig, ax = plot_loco_pupil(data, running_speed_threshold=running_speed_threshold, pupil_threshold=pupil_threshold, metric="locomotion", mylabel=False, prestim_dur =0)

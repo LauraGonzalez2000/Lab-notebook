@@ -18,6 +18,9 @@ sys.path += ['../../physion/src'] # add src code directory for physion
 from physion.analysis.episodes.build import EpisodeData
 from physion.analysis.read_NWB import Data, scan_folder_for_NWBfiles
 from physion.utils import plot_tools as pt
+
+sys.path += ['../']
+from utils_.raster_methods import nonlinear_cmap
 #%%
 # functions
 def generate_behav_corr_ROI_dict(data_s, protocols=[''], subprotocols=False):
@@ -79,30 +82,6 @@ def generate_behav_corr_ROI_dict(data_s, protocols=[''], subprotocols=False):
         nROI_id += data.nROIs
     
     return behav_corr_ROI_dict
-
-def nonlinear_cmap(cmap, vmin, vmax, exp=0.5, N=256):
-    """
-    Smooth nonlinear remapping of a colormap with:
-    - asymmetric vmin/vmax
-    - midpoint fixed at value = 0
-    - power-law control of color saturation
-    """
-    i = np.linspace(0, 1, N)
-    mid = (0 - vmin) / (vmax - vmin)  # where value=0 lies in the data range
-
-    i_nl = np.empty_like(i)
-
-    left = i <= mid
-    right = i > mid
-
-    # left side (vmin -> 0)
-    i_nl[left] = (0.5 * (i[left] / mid) ** exp)
-
-    # right side (0 -> vmax)
-    i_nl[right] = (0.5 + 0.5 * ((i[right] - mid) / (1 - mid)) ** exp)
-
-    colors = cmap(i_nl)
-    return mcolors.ListedColormap(colors)
 
 cmap_graywarm = mcolors.LinearSegmentedColormap.from_list("graywarm",
                                                           ["#3b4cc0",  # blue (negative)

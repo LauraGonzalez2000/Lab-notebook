@@ -28,37 +28,29 @@ dFoF_options = {'roi_to_neuropil_fluo_inclusion_factor' : 1.0, # ratio to discar
 #%%
 index = 0 #file number
 data = Data(filename=SESSIONS['files'][index], verbose = False)
-data.init_visual_stim()
+data.build_visual_stim() # builds data.visual_stim (all the protocols of the file)
 
-###################### ACCESS image from ep.visual_stim.get_image() ##############################
+###################### ACCESS image from ep.plot_stim_picture() ##############################
+#   (EpisodeData has no "visual_stim" anymore: the picture is rebuilt from the NWB parameters)
 #%%
-## drifting gratings ! 
+## drifting gratings !
 protocol = "drifting-gratings"
 ep = EpisodeData(data, protocol_name=protocol, quantities=['dFoF', 'running_speed', 'rawFluo'])
-ep.init_visual_stim(data) 
 
 #%%
-ep.visual_stim
-image =  ep.visual_stim.get_image(0)
-image =  np.rot90(image, k=1)
-print("image pixel values (720x1280) \n", image)
 fig, ax = pt.figure()
+ep.plot_stim_picture(0, ax=ax)
 ax.axis("off")
-ax.imshow(image, cmap=pt.plt.cm.binary_r, vmin=0, vmax=1)
 
 #%%
 #natural images !! ISSUE, all values are 666.
 protocol = "Natural-Images-4-repeats"
 ep = EpisodeData(data, protocol_name=protocol, quantities=['dFoF', 'running_speed', 'rawFluo'])
-ep.init_visual_stim(data) 
 
 #%%
-image = ep.visual_stim.get_image(1)
-image = np.rot90(image, k=1)
-print("image pixel values (720x1280) \n", image)
 fig, ax = pt.figure()
+ep.plot_stim_picture(1, ax=ax)
 ax.axis("off")
-ax.imshow(image, cmap=pt.plt.cm.binary_r, vmin=0, vmax=1)
 
 #%%
 ############################ ACCESS image from data.visual_stim.get_image(index) ########################################
@@ -111,7 +103,7 @@ for index in range(len(SESSIONS['files'])):
     filename = SESSIONS['files'][index]
     data = Data(filename,verbose=False)
     data.build_dFoF(**dFoF_options, verbose=False)
-    data.init_visual_stim() #initializes visual stim (7 protocols (experiments) per file)
+    data.build_visual_stim() #builds data.visual_stim (all the protocols of the file)
     data_s_sofia.append(data)
 
 #%%
@@ -128,7 +120,6 @@ for protocol in protocols:
     for i, data in enumerate(data_s_sofia): 
         print("File ", i)
         ep = EpisodeData(data, protocol_name=protocol, quantities=['dFoF', 'running_speed', 'rawFluo'])
-        ep.init_visual_stim(data) 
         ep_s.append(ep)
     ep_s_.append(ep_s)
 
@@ -136,24 +127,16 @@ for protocol in protocols:
 #drifting
 for index in range(10):
     ep = ep_s_[0][0]
-    ep.visual_stim
-    image =  ep.visual_stim.get_image(index)
-    image =  np.rot90(image, k=1)
-    print(image)
     fig, ax = pt.figure()
+    ep.plot_stim_picture(index, ax=ax)
     ax.axis("off")
-    ax.imshow(image, cmap=pt.plt.cm.binary_r, vmin=0, vmax=1)
 
 #%%
 #natural
 ep = ep_s_[1][0]
-ep.visual_stim
-image =  ep.visual_stim.get_image(1)
-image =  np.rot90(image, k=1)
-print(image)
 fig, ax = pt.figure()
+ep.plot_stim_picture(1, ax=ax)
 ax.axis("off")
-ax.imshow(image, cmap=pt.plt.cm.binary_r, vmin=0, vmax=1)
 
 #%%
 for index in range(len(data.visual_stim.experiment['protocol_id'])):

@@ -14,88 +14,6 @@ from physion.analysis.episodes.trial_statistics import pre_post_statistics
 from scipy import stats
 
 # %%
-def compute_high_arousal_cond(episodes, 
-                              pre_stim = 0,
-                              pupil_threshold = 0.29, 
-                              running_speed_threshold = 0.1, 
-                              metric = None):
-    """
-    Calculates wether the episodes are aroused/active or calm/resting.
-
-    Args:
-        episodes (array of Episode): (Episode#, ROI#, dFoF_values (0.5ms sampling rate)).
-        pupil_threshold (float) : The threshold to discriminate calm state and aroused state
-        running_speed_threshold (float): The threshold to discriminate resting state and active state.
-        metric (string) : metric used to split calm/rest and aroused/active states. ("pupil" or "locomotion")
-
-    Returns:
-        np.array : HMcond is True when active/aroused and false when resting/calm
-    """
-    cond = []
-    
-    if metric=="pupil":
-        if pupil_threshold is not None: 
-            start = int(pre_stim*1000)
-            end = int(start + episodes.time_duration[0]*1000)
-            values = episodes.pupil[:, start:end]  ## check if these boundaries cause problem #1000:3001
-            for value in values: 
-                if (np.mean(value) > pupil_threshold):
-                    cond.append(True)
-                else: 
-                    cond.append(False)
-            cond = np.array(cond) 
-    
-        else: 
-            print("pupil_threshold not given")
-            
-
-
-    if metric=="locomotion":
-        
-        if running_speed_threshold is not None: 
-            start = int(pre_stim*1000)
-            end = int(start + episodes.time_duration[0]*1000)
-            values = episodes.running[:, start:end]  ## check if these boundaries cause problem #1000:3001
-            for value in values: 
-                if (np.mean(value) > running_speed_threshold):
-                    cond.append(True)
-                else: 
-                    cond.append(False)
-            cond = np.array(cond) 
-    
-        else: 
-            print("running_speed_threshold not given")
-
-    return cond
-
-def get_trial_average_trace(episodes,
-                            quantity='dFoF',
-                            index=None,
-                            condition=None,
-                            with_std_over_rois=False):
-    """
-    Return trial-averaged response trace (mean and SEM) for one Episodes object.
-    """
-    if condition is None:
-        condition = np.ones(np.sum(episodes.protocol_cond_in_full_data), 
-                            dtype=bool)
-    elif len(condition) == len(episodes.protocol_cond_in_full_data):
-        condition = condition[episodes.protocol_cond_in_full_data]
-
-    avg_dim = 'episodes' if with_std_over_rois else 'ROIs'
-    
-    response = episodes.get_response2D(quantity=quantity,
-                                       episode_cond=condition,
-                                       index=index,
-                                       averaging_dimension=avg_dim)
-    if response.size == 0:
-        return None, None
-
-    mean_trace = response.mean(axis=0)
-    sem_trace  = response.std(axis=0) / np.sqrt(response.shape[0])
-
-    return mean_trace, sem_trace
-
 FF_GRATINGS_2ORI = "ff-gratings-2orientations-8contrasts-15repeats"
 FF_GRATINGS_8ORI = "ff-gratings-8orientation-2contrasts-15repeats"
 FFSG_OPTO = "ffSG-8ori-2ctrst+1sPrePostOpto"
@@ -106,6 +24,8 @@ DRIFTING_GRATING = "drifting-grating"
 STATIC_PATCH = "static-patch"
 DRIFTING_GRATINGS = "drifting-gratings"
 NATURAL_IMAGES = "Natural-Images-4-repeats"
+
+EXCLUDED_PROTOCOLS = ['grey-10min', 'black-2min', 'quick-spatial-mapping']
 
 FIGURE_CONFIG = {
 
@@ -165,6 +85,72 @@ FIGURE_CONFIG = {
     },
 }
 
+def compute_high_arousal_cond(episodes, 
+                              pre_stim = 0,
+                              pupil_threshold = 0.29, 
+                              running_speed_threshold = 0.1, 
+                              metric = None):
+    """
+    Calculates wether the episodes are aroused/active or calm/resting,
+        from the mean pupil size or running speed DURING THE STIMULUS (0 <= t < duration)
+
+    Args:
+        episodes (EpisodeData): with "pupil" or "running" quantities
+        pre_stim : not used anymore (the stimulus window is taken from episodes.t,
+                    whatever the pre-stimulus window of the episodes), kept for compatibility
+        pupil_threshold (float) : The threshold to discriminate calm state and aroused state
+        running_speed_threshold (float): The threshold to discriminate resting state and active state.
+        metric (string) : metric used to split calm/rest and aroused/active states. ("pupil" or "locomotion")
+
+    Returns:
+        np.array : HMcond is True when active/aroused and false when resting/calm
+    """
+    stim_window = (episodes.t>=0) & (episodes.t<episodes.time_duration[0])
+
+    if metric=="pupil":
+        if pupil_threshold is not None: 
+            values = np.asarray(episodes.pupil)[:, stim_window]
+            return np.nanmean(values, axis=1) > pupil_threshold
+        else: 
+            print("pupil_threshold not given")
+
+    if metric=="locomotion":
+        if running_speed_threshold is not None: 
+            values = np.asarray(episodes.running)[:, stim_window]
+            return np.nanmean(values, axis=1) > running_speed_threshold
+        else: 
+            print("running_speed_threshold not given")
+
+    return np.array([])
+
+def get_trial_average_trace(episodes,
+                            quantity='dFoF',
+                            index=None,
+                            condition=None,
+                            with_std_over_rois=False):
+    """
+    Return trial-averaged response trace (mean and SEM) for one Episodes object.
+    """
+    if condition is None:
+        condition = np.ones(np.sum(episodes.protocol_cond_in_full_data), 
+                            dtype=bool)
+    elif len(condition) == len(episodes.protocol_cond_in_full_data):
+        condition = condition[episodes.protocol_cond_in_full_data]
+
+    avg_dim = 'episodes' if with_std_over_rois else 'ROIs'
+    
+    response = episodes.get_response2D(quantity=quantity,
+                                       episode_cond=condition,
+                                       index=index,
+                                       averaging_dimension=avg_dim)
+    if response.size == 0:
+        return None, None
+
+    mean_trace = response.mean(axis=0)
+    sem_trace  = response.std(axis=0) / np.sqrt(response.shape[0])
+
+    return mean_trace, sem_trace
+
 def create_protocol_fig(protocol, protocols):
 
     first_protocol = protocols[0]
@@ -200,9 +186,17 @@ def get_values(data_s, index, opto, protocol, metric, pupil_threshold, running_s
     session_traces_control = []
     session_traces_opto = []
 
+    # index: None (all ROIs), one ROI / one list of ROIs for every session,
+    # or one list of ROIs per session (e.g. the responsive ROIs of each session)
+    per_session = (isinstance(index, (list, tuple)) and len(index) == len(data_s)
+                   and all(isinstance(x, (list, tuple, np.ndarray)) for x in index))
+    index_s = index
+
     for i, data in enumerate(data_s):
 
-        if index is None : 
+        index = index_s[i] if per_session else index_s
+
+        if index is None :
             print("file  ", i,", all ", data.nROIs, " rois selected")
         else: 
             print("file : ", i,", selected cells :", index," total rois :", data.nROIs)
@@ -223,9 +217,10 @@ def get_values(data_s, index, opto, protocol, metric, pupil_threshold, running_s
                                 verbose=False)
         
         if metric is not None:
-            cond = compute_high_arousal_cond(episodes, pupil_threshold, 
-                                                running_speed_threshold, 
-                                                metric=metric)
+            cond = compute_high_arousal_cond(episodes,
+                                             pupil_threshold=pupil_threshold,
+                                             running_speed_threshold=running_speed_threshold,
+                                             metric=metric)
         else:
             cond = episodes.find_episode_cond()
         
@@ -266,8 +261,9 @@ def get_values(data_s, index, opto, protocol, metric, pupil_threshold, running_s
                                                 mean_trace, sem_trace))
 
         elif len(varied_keys)==1:
-            
-            key1 = episodes.varied_parameters[varied_keys[0]] 
+
+            key1 = episodes.varied_parameters[varied_keys[0]]
+            key2 = None
             
             for key1_idx, key1_ in enumerate(key1):
                 stim_cond = episodes.find_episode_cond(key=varied_keys[0],
@@ -453,44 +449,47 @@ def plot_(protocol_info, session_traces_control, session_traces_opto,
                             alpha=0.5,
                             zorder=0)
         
-        plot_barplot2_of_protocol(data_s = data_s, 
-                                    AX = AX[1][8], 
-                                    idx = 0, 
-                                    p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
-                                    subplots_n= subplots_n, 
-                                    subset_rois = index,
-                                    stat_test_props={}, 
-                                    color_bar=color_trace,
+        # bar plots in the 9th column: only the opto figure (4x9) has it.
+        # NB: for now they plot PLACEHOLDER values (values=[1, 2, 1, 6, ...])
+        if data.protocols[0] == FFSG_OPTO:
+            plot_barplot_of_protocol(data_s = data_s, 
+                                        AX = AX[1][8], 
+                                        idx = 0, 
+                                        p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
+                                        subplots_n= subplots_n, 
+                                        subset_rois = index,
+                                        stat_test_props={}, 
+                                        color_bar=color_trace,
+                                        values = [1, 2, 1, 6, 3, 4, 8, 9],
+                                    yerr = [1, 2, 1, 2, 3, 3, 2, 1],
+                                    param_values=["a=0", "a=22.5", "a=45", "a=67.5",
+                                                    "a=90","a=112.5","a=135","a=157.5"], 
+                                        opto=True)
+            plot_barplot_of_protocol(data_s = data_s, 
+                                        AX = AX[2][8], 
+                                        idx = 0, 
+                                        p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
+                                        subplots_n= subplots_n, 
+                                        subset_rois = index,
+                                        stat_test_props={},
                                     values = [1, 2, 1, 6, 3, 4, 8, 9],
-                                yerr = [1, 2, 1, 2, 3, 3, 2, 1],
-                                param_values=["a=0", "a=22.5", "a=45", "a=67.5",
-                                                "a=90","a=112.5","a=135","a=157.5"], 
-                                    opto=True)
-        plot_barplot2_of_protocol(data_s = data_s, 
-                                    AX = AX[2][8], 
-                                    idx = 0, 
-                                    p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
-                                    subplots_n= subplots_n, 
-                                    subset_rois = index,
-                                    stat_test_props={},
-                                values = [1, 2, 1, 6, 3, 4, 8, 9],
-                                yerr = [1, 2, 1, 2, 3, 3, 2, 1],
-                                param_values=["a=0", "a=22.5", "a=45", "a=67.5",
-                                                "a=90","a=112.5","a=135","a=157.5"],  
-                                    color_bar=color_trace)
-        plot_barplot2_of_protocol(data_s = data_s, 
-                                    AX = AX[3][8], 
-                                    idx = 0, 
-                                    p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
-                                    subplots_n= subplots_n, 
-                                    subset_rois = index,
-                                    stat_test_props={}, 
-                                    color_bar=color_trace, 
-                                    values = [1, 2, 1, 6, 3, 4, 8, 9],
-                                yerr = [1, 2, 1, 2, 3, 3, 2, 1],
-                                param_values=["a=0", "a=22.5", "a=45", "a=67.5",
-                                                "a=90","a=112.5","a=135","a=157.5"], 
-                                    opto=True)
+                                    yerr = [1, 2, 1, 2, 3, 3, 2, 1],
+                                    param_values=["a=0", "a=22.5", "a=45", "a=67.5",
+                                                    "a=90","a=112.5","a=135","a=157.5"],  
+                                        color_bar=color_trace)
+            plot_barplot_of_protocol(data_s = data_s, 
+                                        AX = AX[3][8], 
+                                        idx = 0, 
+                                        p=["ffSG-8ori-2ctrst+1sPrePostOpto"], 
+                                        subplots_n= subplots_n, 
+                                        subset_rois = index,
+                                        stat_test_props={}, 
+                                        color_bar=color_trace, 
+                                        values = [1, 2, 1, 6, 3, 4, 8, 9],
+                                    yerr = [1, 2, 1, 2, 3, 3, 2, 1],
+                                    param_values=["a=0", "a=22.5", "a=45", "a=67.5",
+                                                    "a=90","a=112.5","a=135","a=157.5"], 
+                                        opto=True)
                 
         
 
@@ -642,17 +641,17 @@ def plot_(protocol_info, session_traces_control, session_traces_opto,
                 ' mean$\\pm$SEM across sessions' % len(data_s),
                                 (-2, -1), xycoords='axes fraction')
         else:
-            if index.type == np.float: 
+            if isinstance(index, (int, np.integer)):   # one ROI
                 if mode == "single":
-                    AX[-1].annotate('roi #%i ,   rec: %s' 
-                                    % (1+len(index), data_s[0].filename.replace('.nwb','')),
+                    AX[-1].annotate('roi #%i ,   rec: %s'
+                                    % (1+index, data_s[0].filename.replace('.nwb','')),
                                     (-2, -1), xycoords='axes fraction', fontsize=7)
                 else:
-                    AX[-1].annotate('roi #%i , average over %i sessions' 
-                                    % (1+len(index), len(data_s)),
+                    AX[-1].annotate('roi #%i , average over %i sessions'
+                                    % (1+index, len(data_s)),
                                     (-2, -1), xycoords='axes fraction', fontsize=7)
-                    
-            elif index.type == np.list :
+
+            else:                                      # list of ROIs (or one list per session)
                 if mode == "single":
                     AX[-1].annotate('roi subset ,   rec: %s' 
                                     % ( data_s[0].filename.replace('.nwb','')),
@@ -737,7 +736,7 @@ def plot_dFoF_of_protocol(data_s,
 
     return fig, AX
 
-def plot_barplot2_of_protocol(data_s, AX, idx,  p, 
+def plot_barplot_of_protocol(data_s, AX, idx,  p, 
                               subplots_n, subset_rois=None, 
                               stat_test_props={}, color_bar='k', 
                               values = None,
@@ -875,408 +874,164 @@ def plot_barplot2_of_protocol(data_s, AX, idx,  p,
     
     return 0
 
-def plot_dFoF_per_protocol(data_s,
-                           dataIndex=None,
-                           index=None,
-                           pupil_threshold=2.9,
-                           running_speed_threshold=0.5, 
-                           metric=None, 
-                           protocols = [], 
-                           subplots_n=5):
+def protocol_traces(data_s, protocol,
+                    split=True,
+                    index=None,
+                    metric=None,
+                    pupil_threshold=2.9,
+                    running_speed_threshold=0.5):
     """
-    Plot dFoF per protocol for a single session or across multiple sessions.
+    Trial-averaged dFoF traces of one protocol, per condition, averaged over sessions.
 
     Parameters
     ----------
-    data_list : list
-        List of sessions.
-    dataIndex : int or None
-        If int, plot only that session from data_list.
-        If None, average across all sessions.
-    index : int or None
-        If int, plot a specific ROI.
-        If None, average across all ROIs.
-    pupil_threshold : float
-        Threshold for pupil dilation (arousal condition).
-    running_speed_threshold : float
-        Threshold for running speed (arousal condition).
-    metric : str or None
-        Metric to split high/low arousal conditions.
+    data_s : list of sessions
+    protocol : str
+    split : bool
+        True: one trace per condition (every combination of the varied parameters except 'repeat')
+        False: all the trials of the protocol pooled in one trace
+    index : None (all ROIs), one ROI / one list of ROIs for every session,
+            or one list of ROIs per session
+    metric : None, "pupil" or "locomotion"
+        if given, only the aroused / active trials are kept (see compute_high_arousal_cond)
+
+    Returns
+    -------
+    traces : dict {condition values (tuple, () if not split): (mean, sem, n_sessions)}
+        one session: SEM over trials ; several sessions: SEM over sessions
+    keys : list of the varied parameters ([] if not split)
+    t : time of the episodes (s), stimulus from 0 to duration
+    duration : stimulus duration (s)
     """
-    
-    # select sessions
-    if dataIndex is not None:
-        mode = "single"
-    else:
-        mode = "average"
-    
+    per_session = (isinstance(index, (list, tuple)) and len(index) == len(data_s)
+                   and all(isinstance(x, (list, tuple, np.ndarray)) for x in index))
+    quantities = ['dFoF', 'running'] + (['pupil'] if metric == 'pupil' else [])
 
-    fig, AX = pt.figure(axes_extents=[[ [1,1] for _ in protocols ] for _ in range(subplots_n)])  #generalize 9 
-    print("rows", len(AX))        
-    print("columns", len(AX[0]))   
-
-    for p, protocol in enumerate(protocols):
-        session_traces = []
-
-        for data in data_s:
-            episodes = EpisodeData(data,
-                                   quantities=['dFoF', 'running'],
-                                   protocol_name=protocol,
-                                   prestim_duration=1,
-                                   verbose=False)
-
-            if metric is not None:
-                cond = compute_high_arousal_cond(episodes, 
-                                                 pupil_threshold, 
-                                                 running_speed_threshold, 
-                                                 metric=metric)
-            else:
-                cond = episodes.find_episode_cond()
-            
-            varied_keys = [k for k in episodes.varied_parameters.keys() if k!='repeat']
-            varied_values = [episodes.varied_parameters[k] for k in varied_keys]
-
-            print(varied_keys)
-            print(varied_values)
-
-            i = 0
-            for values in itertools.product(*varied_values):
-                stim_cond = episodes.find_episode_cond(key=varied_keys, value=values)
-
-                mean_trace, sem_trace = get_trial_average_trace(
-                    episodes,
-                    index=index,
-                    condition=stim_cond & cond
-                )
-                
-                if mean_trace is not None:
-                    session_traces.append((i, mean_trace, sem_trace))
-                i += 1
-        
-        # plotting
-        n_conditions = len(list(itertools.product(*varied_values)))
-
-        for j in range(n_conditions):
-            traces = [tr for idx, tr, _ in session_traces if idx == j]
-            sems   = [se for idx, _, se in session_traces if idx == j]
-            
-            if len(traces) == 0:
-                continue  # nothing to plot for this condition
-
-            if mode == "single":
-                mean_trace = traces[0]
-                sem_trace  = sems[0]
-            else:
-                mean_trace = np.mean(traces, axis=0)
-                sem_trace  = np.std(traces, axis=0) / np.sqrt(len(traces))
-
-            
-            AX[j][p].plot(mean_trace, color='k')
-            AX[j][p].fill_between(np.arange(len(mean_trace)),
-                                mean_trace - sem_trace,
-                                mean_trace + sem_trace,
-                                color='k', alpha=0.3)
-            AX[j][p].axvspan(1000, 1000+1000*episodes.time_duration[0], color='lightgrey', alpha=0.5, zorder=0)
-
-        AX[0][p].set_title(protocol.replace('Natural-Images-4-repeats','natural-images'))   
-        #AX[0][p].annotate(protocol.replace('Natural-Images-4-repeats','natural-images'),
-        #                  (0.5,1.4),
-        #                  xycoords='axes fraction', ha='center', fontsize=7)
-    
-    # annotate session or ROI info
-    if index is None:
-        if mode == "single":
-            AX[-1][0].annotate('single session: %s ,   n=%i ROIs' %
-                               (data_s[0].filename.replace('.nwb',''), data_s[0].nROIs),
-                               (0, -0.2), xycoords='axes fraction')
-        else:
-            AX[-1][0].annotate('average over %i sessions ,   mean$\\pm$SEM across sessions' % len(data_s),
-                               (0, -0.2), xycoords='axes fraction')
-    else:
-        if mode == "single":
-            AX[-1][0].annotate('roi #%i ,   rec: %s' % (1+index, data_s[0].filename.replace('.nwb','')),
-                               (0, -0.2), xycoords='axes fraction', fontsize=7)
-        else:
-            AX[-1][0].annotate('roi #%i , average over %i sessions' % (1+index, len(data_s)),
-                               (0, -0.2), xycoords='axes fraction', fontsize=7)
-
-    pt.set_common_ylims(AX)
-    for ax in pt.flatten(AX):
-        ax.axis('off')
-    pt.set_common_xlims(AX)
-    
-    return fig, AX
-
-def plot_dFoF_per_protocol2(data_s,
-                           dataIndex=None,
-                           index=None,
-                           pupil_threshold=2.9,
-                           running_speed_threshold=0.1, 
-                           metric=None, 
-                           found=True):
-    """
-    Plot dFoF per protocol for a single session or across multiple sessions.
-
-    Parameters
-    ----------
-    data_list : list
-        List of sessions.
-    dataIndex : int or None
-        If int, plot only that session from data_list.
-        If None, average across all sessions.
-    index : int or None
-        If int, plot a specific ROI.
-        If None, average across all ROIs.
-    pupil_threshold : float
-        Threshold for pupil dilation (arousal condition).
-    running_speed_threshold : float
-        Threshold for running speed (arousal condition).
-    metric : str or None
-        Metric to split high/low arousal conditions.
-    """
-    # select sessions
-    if dataIndex is not None:
-        mode = "single"
-    else:
-        mode = "average"
-    
-    # protocols (assume same across sessions)
-    protocols = [p for p in data_s[0].protocols 
-                 if (p != 'grey-10min') and (p != 'black-2min') and (p != 'quick-spatial-mapping')]
-    
-
-
-    fig, AX = pt.figure(axes = (len(protocols),1))
-
-    for p, protocol in enumerate(protocols):
-        session_traces = []
-
-        for data in data_s:
-            episodes = EpisodeData(data,
-                                   quantities=['dFoF', 'running'],
-                                   protocol_name=protocol,
-                                   prestim_duration=1,
-                                   verbose=False)
-
-            if metric is not None:
-                cond = compute_high_arousal_cond(episodes, 
-                                                 pupil_threshold, 
-                                                 running_speed_threshold, 
-                                                 metric=metric)
-            else:
-                cond = episodes.find_episode_cond()
-            
-
-            # TO FIX : find a better solution
-            varied_keys = [k for k in episodes.varied_parameters.keys() if (k != 'repeat') and (k != 'angle') and (k != 'contrast') and (k != 'speed') and (k != 'Image-ID') and (k != 'seed')]
-            varied_values = [episodes.varied_parameters[k] for k in varied_keys]
-
-
-            i = 0
-            for values in itertools.product(*varied_values):
-                stim_cond = episodes.find_episode_cond(key=varied_keys, value=values)
-
-                mean_trace, sem_trace = get_trial_average_trace(
-                    episodes,
-                    index=index,
-                    condition=stim_cond & cond
-                )
-                if mean_trace is not None:
-                    session_traces.append((i, mean_trace, sem_trace))
-                i += 1
-
-        # plotting
-        n_conditions = len(protocols)
-        for j in range(n_conditions):
-            traces = [tr for idx, tr, _ in session_traces if idx == j]
-            sems   = [se for idx, _, se in session_traces if idx == j]
-
-            if len(traces) == 0:
-                continue  # nothing to plot for this condition
-
-            if mode == "single":
-                mean_trace = traces[0]
-                sem_trace  = sems[0]
-            else:
-                mean_trace = np.mean(traces, axis=0)
-                sem_trace  = np.std(traces, axis=0) / np.sqrt(len(traces))
-
-            AX[p].plot(mean_trace, color='k', linewidth=0.1)
-            AX[p].fill_between(np.arange(len(mean_trace)),
-                                mean_trace - sem_trace,
-                                mean_trace + sem_trace,
-                                color='k', alpha=0.3)
-            AX[p].axvspan(1000, 1000+1000*episodes.time_duration[0], color='lightgrey', alpha=0.5, zorder=0)
-
-        AX[p].set_title(protocol.replace('Natural-Images-4-repeats','natural-images'))    
-        
-        #AX[p].annotate(protocol.replace('Natural-Images-4-repeats','natural-images'),
-        #                  (0.5,1.4),
-        #                  xycoords='axes fraction', ha='center', fontsize=7)
-    
-    # annotate session or ROI info
-    if index is None:
-        if mode == "single":
-            AX[0].annotate('single session: %s ,   n=%i ROIs' %
-                               (data_s[0].filename.replace('.nwb',''), data_s[0].nROIs),
-                               (0, -0.2), xycoords='axes fraction')
-            
-        else:
-            AX[0].annotate('average over %i sessions ,   mean$\\pm$SEM across sessions' % len(data_s),
-                               (0, -0.2), xycoords='axes fraction')
-            
-    else:
-        if mode == "single":
-            AX[0].annotate('roi #%i ,   rec: %s' % (1+index, data_s[0].filename.replace('.nwb','')),
-                               (0, -0.2), xycoords='axes fraction', fontsize=7)
-            
-            if not found: 
-                AX[0].annotate('Responsive roi not found, took ns ROI',
-                                (0, -0.4), xycoords='axes fraction', fontsize=7)
-        else:
-
-            AX[0].annotate('roi #%i , average over %i sessions' % (1+index, len(data_s)),
-                               (0, -0.2), xycoords='axes fraction', fontsize=7)
-            
-            if not found: 
-                AX[0].annotate('Responsive roi not found, took ns ROI',
-                                (0, -0.4), xycoords='axes fraction', fontsize=7)
-
-    pt.set_common_ylims(AX)
-    for ax in pt.flatten(AX):
-        ax.axis('off')
-    pt.set_common_xlims(AX)
-    
-    return fig, AX
-
-def plot_dFoF_of_protocol2(data_s,
-                           dataIndex=None,
-                           index=None,
-                           pupil_threshold=2.9,
-                           running_speed_threshold=0.1, 
-                           metric=None, 
-                           found=True):
-    """
-    Plot dFoF of the protocol for a single session or across multiple sessions.
-
-    Parameters
-    ----------
-    data_list : list
-        List of sessions.
-    dataIndex : int or None
-        If int, plot only that session from data_list.
-        If None, average across all sessions.
-    index : int or None
-        If int, plot a specific ROI.
-        If None, average across all ROIs.
-    pupil_threshold : float
-        Threshold for pupil dilation (arousal condition).
-    running_speed_threshold : float
-        Threshold for running speed (arousal condition).
-    metric : str or None
-        Metric to split high/low arousal conditions.
-    """
-    # select sessions
-    if dataIndex is not None:
-        mode = "single"
-    else:
-        mode = "average"
-    
-    # protocols (assume same across sessions)
-    protocol = data_s[0].protocols[0] 
-    
-    fig, AX = pt.figure(axes = (1,1))
-    session_traces = []
-
-    for data in data_s:
+    session_traces, keys, t, duration = {}, [], None, None
+    for i, data in enumerate(data_s):
         episodes = EpisodeData(data,
-                                quantities=['dFoF', 'running'],
-                                protocol_name=protocol,
-                                prestim_duration=1,
-                                verbose=False)
-
+                               quantities=quantities,
+                               protocol_name=protocol,
+                               prestim_duration=1,
+                               verbose=False)
         if metric is not None:
-            cond = compute_high_arousal_cond(episodes, 
-                                             pupil_threshold, 
-                                             running_speed_threshold, 
-                                             metric=metric)
+            state = compute_high_arousal_cond(episodes,
+                                              pupil_threshold=pupil_threshold,
+                                              running_speed_threshold=running_speed_threshold,
+                                              metric=metric)
         else:
-            cond = episodes.find_episode_cond()
-        
+            state = episodes.find_episode_cond()
 
-        # TO FIX : find a better solution
-        varied_keys = [k for k in episodes.varied_parameters.keys() if (k != 'repeat') and (k != 'angle') and (k != 'contrast') and (k != 'speed') and (k != 'Image-ID') and (k != 'seed')]
-        varied_values = [episodes.varied_parameters[k] for k in varied_keys]
+        keys = [k for k in episodes.varied_parameters.keys() if k != 'repeat'] if split else []
+        for values in itertools.product(*[episodes.varied_parameters[k] for k in keys]):
+            cond = (episodes.find_episode_cond(key=keys, value=values) & state) if keys else state
+            mean, sem = get_trial_average_trace(episodes,
+                                                index=index[i] if per_session else index,
+                                                condition=cond)
+            if mean is not None:
+                session_traces.setdefault(values, []).append((mean, sem))
+        t, duration = episodes.t, episodes.time_duration[0]
 
-
-        i = 0
-        for values in itertools.product(*varied_values):
-            stim_cond = episodes.find_episode_cond(key=varied_keys, value=values)
-
-            mean_trace, sem_trace = get_trial_average_trace(
-                episodes,
-                index=index,
-                condition=stim_cond & cond
-            )
-            if mean_trace is not None:
-                session_traces.append((i, mean_trace, sem_trace))
-            i += 1
-
-    # plotting
-    n_conditions = len(protocol)
-    for j in range(n_conditions):
-        traces = [tr for idx, tr, _ in session_traces if idx == j]
-        sems   = [se for idx, _, se in session_traces if idx == j]
-
-        if len(traces) == 0:
-            continue  # nothing to plot for this condition
-
-        if mode == "single":
-            mean_trace = traces[0]
-            sem_trace  = sems[0]
+    traces = {}
+    for values, s in session_traces.items():
+        if len(s) == 1:
+            traces[values] = (s[0][0], s[0][1], 1)
         else:
-            mean_trace = np.mean(traces, axis=0)
-            sem_trace  = np.std(traces, axis=0) / np.sqrt(len(traces))
+            means = np.array([m for m, _ in s])
+            traces[values] = (means.mean(axis=0), means.std(axis=0) / np.sqrt(len(s)), len(s))
+    return traces, keys, t, duration
 
-        AX.plot(mean_trace, color='k', linewidth=0.1)
-        AX.fill_between(np.arange(len(mean_trace)),
-                            mean_trace - sem_trace,
-                            mean_trace + sem_trace,
-                            color='k', alpha=0.3)
-        AX.axvspan(1000, 1000+1000*episodes.time_duration[0], color='lightgrey', alpha=0.5, zorder=0)
+def plot_dFoF_per_protocol(data_s,
+                           protocols=None,
+                           split=True,
+                           index=None,
+                           dataIndex=None,
+                           metric=None,
+                           pupil_threshold=2.9,
+                           running_speed_threshold=0.5,
+                           found=True,
+                           subplots_n=None,
+                           color='k'):
+    """
+    Plot trial-averaged dFoF per protocol, for one session or averaged over sessions.
+    One column per protocol; one row per condition (split=True) or one row with all trials pooled.
 
-    AX.set_title(protocol.replace('Natural-Images-4-repeats','natural-images'))    
-    
-    #AX[p].annotate(protocol.replace('Natural-Images-4-repeats','natural-images'),
-    #                  (0.5,1.4),
-    #                  xycoords='axes fraction', ha='center', fontsize=7)
+    Parameters
+    ----------
+    data_s : list of sessions
+    protocols : list of str, one protocol (str), or None = all the stimulus protocols of the
+        first session (grey / black / quick-spatial-mapping excluded)
+    split : bool
+        True: one row per condition ; False: all the trials pooled (one panel per protocol)
+    index : None (all ROIs), one ROI / one list of ROIs for every session, or one list per session
+    dataIndex : int or None
+        if int, only that session of data_s ; if None, mean +/- SEM over the sessions
+    metric : None, "pupil" or "locomotion"
+        if given, only the aroused / active trials (pupil_threshold / running_speed_threshold)
+    found : bool
+        False -> note that no responsive ROI was found (example ROI from get_roiIndex)
+    subplots_n : int or None
+        number of rows when split (default: the largest number of conditions)
+    color : trace color
 
-    # annotate session or ROI info
+    Returns : fig, AX (AX[row][column])
+    """
+    if dataIndex is not None:
+        data_s = [data_s[dataIndex]]
+    single = len(data_s) == 1
+
+    if protocols is None:
+        protocols = [p for p in data_s[0].protocols if p not in EXCLUDED_PROTOCOLS]
+    elif isinstance(protocols, str):
+        protocols = [protocols]
+
+    results = [protocol_traces(data_s, protocol, split=split, index=index, metric=metric,
+                               pupil_threshold=pupil_threshold,
+                               running_speed_threshold=running_speed_threshold)
+               for protocol in protocols]
+
+    n_rows = 1
+    if split:
+        n_rows = subplots_n or max([len(r[0]) for r in results] + [1])
+    fig, AX = pt.figure(axes=(len(protocols), n_rows), reshape_axes=False)
+
+    for p, (protocol, (traces, keys, t, duration)) in enumerate(zip(protocols, results)):
+        for j, (mean, sem, _) in enumerate(list(traces.values())[:n_rows]):
+            AX[j][p].plot(t, mean, color=color, lw=0.5)
+            AX[j][p].fill_between(t, mean - sem, mean + sem, color=color, alpha=0.3, lw=0)
+            AX[j][p].axvspan(0, duration, color='lightgrey', alpha=0.5, zorder=0)
+        if split and len(traces) > n_rows:
+            print('%s: %i conditions, only the first %i plotted' % (protocol, len(traces), n_rows))
+        AX[0][p].set_title(protocol.replace('Natural-Images-4-repeats', 'natural-images'))
+
+    # annotate session / ROI info
+    ax = AX[-1][0]
+    rec = data_s[0].filename.replace('.nwb', '')
     if index is None:
-        if mode == "single":
-            AX.annotate('single session: %s ,   n=%i ROIs' %
-                                (data_s[0].filename.replace('.nwb',''), data_s[0].nROIs),
-                                (0, -0.2), xycoords='axes fraction')
-            
-        else:
-            AX.annotate('average over %i sessions ,   mean$\\pm$SEM across sessions' % len(data_s),
-                                (0, -0.2), xycoords='axes fraction')
-            
+        note = ('single session: %s ,   n=%i ROIs' % (rec, data_s[0].nROIs) if single else
+                'average over %i sessions ,   mean$\\pm$SEM across sessions' % len(data_s))
     else:
-        if mode == "single":
-            AX.annotate('roi #%i ,   rec: %s' % (1+index, data_s[0].filename.replace('.nwb','')),
-                                (0, -0.2), xycoords='axes fraction', fontsize=7)
-            
-            if not found: 
-                AX.annotate('Responsive roi not found, took ns ROI',
-                                (0, -0.4), xycoords='axes fraction', fontsize=7)
-        else:
+        roi = 'roi #%i' % (1 + index) if isinstance(index, (int, np.integer)) else 'roi subset'
+        note = ('%s ,   rec: %s' % (roi, rec) if single else
+                '%s , average over %i sessions' % (roi, len(data_s)))
+    ax.annotate(note, (0, -0.2), xycoords='axes fraction', fontsize=7)
+    if not found:
+        ax.annotate('Responsive roi not found, took ns ROI',
+                    (0, -0.5), xycoords='axes fraction', fontsize=7)
 
-            AX.annotate('roi #%i , average over %i sessions' % (1+index, len(data_s)),
-                                (0, -0.2), xycoords='axes fraction', fontsize=7)
-            
-            if not found: 
-                AX.annotate('Responsive roi not found, took ns ROI',
-                                (0, -0.4), xycoords='axes fraction', fontsize=7)
-        
+    pt.set_common_ylims(AX)
+    for a in pt.flatten(AX):
+        a.axis('off')
+    pt.set_common_xlims(AX)
+
     return fig, AX
+
+# former names, kept for compatibility
+def plot_dFoF_per_protocol2(data_s, **kwargs):
+    """ all trials pooled, one panel per protocol -> plot_dFoF_per_protocol(split=False) """
+    return plot_dFoF_per_protocol(data_s, split=False, **kwargs)
+
+def plot_dFoF_of_protocol2(data_s, protocol=None, **kwargs):
+    """ all trials pooled, one protocol (default: first protocol of the session) """
+    return plot_dFoF_per_protocol(data_s, protocols=protocol or data_s[0].protocols[0],
+                                  split=False, **kwargs)

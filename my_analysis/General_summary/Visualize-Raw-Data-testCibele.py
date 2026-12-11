@@ -120,7 +120,7 @@ dt = np.mean(np.diff(t))
 # =========================
 # 2. Initialize stimulus
 # =========================
-data.init_visual_stim()
+data.build_visual_stim()
 stim = data.visual_stim
 
 # =========================

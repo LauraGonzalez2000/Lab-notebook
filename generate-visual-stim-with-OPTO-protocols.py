@@ -387,18 +387,18 @@ if 0:
 
 
 if 1:
-  build_movie(MultiProtocol(Screen=Screen, Nrepeat=2), # Nrepeat=None to have the desired ones
+  build_movie(MultiProtocol(Screen=Screen, Nrepeat=None), # Nrepeat=None to have the desired ones
               name='vision-survey-short+1sPrePostOpto',
               rm=False, 
-              demo=True)
+              demo=False)
   
-if 1:
+if 0:
   build_movie(MultiProtocol_single1(Screen=Screen, Nrepeat=2), # Nrepeat=None to have the desired ones
               name='ffSG-8ori-2ctrst+1sPrePostOpto',
               rm=False,
               demo=True)
 
-if 1:
+if 0:
   build_movie(MultiProtocol_single2(Screen=Screen, Nrepeat=2), # Nrepeat=None to have the desired ones
               name='ffSG-2ori-8ctrst+1sPrePostOpto',
               rm=False,

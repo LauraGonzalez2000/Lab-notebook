@@ -440,20 +440,20 @@ if 0:
 if 0:
   # 10 natural images (OneDrive NI_bank) x 2 contrasts (0.5, 1)
   build_movie(natural_images_contrasts(contrasts=(0.5, 1.0, 2),
-                                       Nrepeat=1, Screen=Screen,
+                                       Nrepeat=10, Screen=Screen,
                                        jitter=2),
-              name='10NaturalImages-2contrasts-10repeats',demo=True)
+              name='10NaturalImages-2contrasts-10repeats',demo=False)
 
-if 0:
+if 1:
   # 2 natural images x 8 contrasts (0.05 -> 1), shuffled
   build_movie(natural_images_contrasts(images=['2.png', '3.png'],
                                        contrasts=(0.05, 1.0, 8),
-                                       Nrepeat=1, Screen=Screen,
+                                       Nrepeat=15, Screen=Screen,
                                        interstim=4, jitter=2,
                                        shuffling='full'),
-              name='2NaturalImages-8contrasts-15repeats',demo=True)
+              name='2NaturalImages-8contrasts-15repeats',demo=False)
 
-if 1:
+if 0:
   x, y =0, 0
-  build_movie(MultiProtocol(Screen=Screen, Nrepeat=1, x=x, y=y, jitter=2),
-              name='vision-survey', demo=True)
+  build_movie(MultiProtocol(Screen=Screen, Nrepeat=None, x=x, y=y, jitter=2),
+              name='vision-survey', demo=False)
